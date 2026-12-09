@@ -22,6 +22,7 @@ const FairnessLab        = lazy(() => import('./components/FairnessLab'));
 const ApprovalBoard      = lazy(() => import('./components/ApprovalBoard'));
 const OrganLifecycle     = lazy(() => import('./components/OrganLifecycle'));
 const SurgerySchedule    = lazy(() => import('./components/SurgerySchedule'));
+const OutcomeAnalytics   = lazy(() => import('./components/OutcomeAnalytics'));
 const AdminRequests      = lazy(() => import('./components/AdminRequests'));
 const HospitalRegistrationForm = lazy(() => import('./components/HospitalRegistrationForm'));
 const VerifyEmail = lazy(() => import('./components/VerifyEmail'));
@@ -429,6 +430,7 @@ function App() {
       items.push({ id: 'approvals', label: 'Approval Board', icon: 'checkCircle' });
       items.push({ id: 'organs', label: 'Organ Lifecycle', icon: 'snowflake' });
       items.push({ id: 'surgery', label: 'Surgery Schedule', icon: 'calendar' });
+      items.push({ id: 'outcomes', label: 'Post-Transplant Outcomes', icon: 'activity' });
     }
 
     if (currentUser.role === 'admin') {
@@ -444,6 +446,7 @@ function App() {
         items.push({ id: 'approvals', label: 'Approval Board', icon: 'checkCircle' });
       items.push({ id: 'organs', label: 'Organ Lifecycle', icon: 'snowflake' });
       items.push({ id: 'surgery', label: 'Surgery Schedule', icon: 'calendar' });
+      items.push({ id: 'outcomes', label: 'Post-Transplant Outcomes', icon: 'activity' });
       }
     }
 
@@ -457,6 +460,7 @@ function App() {
       items.push({ id: 'approvals', label: 'Approval Board', icon: 'checkCircle' });
       items.push({ id: 'organs', label: 'Organ Lifecycle', icon: 'snowflake' });
       items.push({ id: 'surgery', label: 'Surgery Schedule', icon: 'calendar' });
+      items.push({ id: 'outcomes', label: 'Post-Transplant Outcomes', icon: 'activity' });
     }
 
     if (currentUser.role === 'doctor') {
@@ -465,6 +469,7 @@ function App() {
       items.push({ id: 'approvals', label: 'Approval Board', icon: 'checkCircle' });
       items.push({ id: 'organs', label: 'Organ Lifecycle', icon: 'snowflake' });
       items.push({ id: 'surgery', label: 'Surgery Schedule', icon: 'calendar' });
+      items.push({ id: 'outcomes', label: 'Post-Transplant Outcomes', icon: 'activity' });
     }
 
     if (currentUser.role === 'data_entry') {
@@ -476,6 +481,7 @@ function App() {
       items.push({ id: 'approvals', label: 'Approval Board', icon: 'checkCircle' });
       items.push({ id: 'organs', label: 'Organ Lifecycle', icon: 'snowflake' });
       items.push({ id: 'surgery', label: 'Surgery Schedule', icon: 'calendar' });
+      items.push({ id: 'outcomes', label: 'Post-Transplant Outcomes', icon: 'activity' });
     }
 
     // Settings for all users
@@ -527,6 +533,11 @@ function App() {
                                        currentUser.role === 'doctor' ||
                                        currentUser.role === 'super_admin' ||
                                        currentUser.role === 'auditor';
+      case 'outcomes':          return (currentUser.role === 'hospital' && currentUser.status === 'approved') ||
+                                       (currentUser.role === 'admin' && !!currentUser.linkedHospitalId) ||
+                                       currentUser.role === 'doctor' ||
+                                       currentUser.role === 'super_admin' ||
+                                       currentUser.role === 'auditor';
       case 'settings':          return true;
       case 'complete-registration': return currentUser.role === 'donor' || currentUser.role === 'recipient';
       case 'complete-hospital-registration': return currentUser.role === 'hospital';
@@ -552,6 +563,7 @@ function App() {
       { id: 'approvals',       el: <ApprovalBoard currentUser={currentUser} /> },
       { id: 'organs',          el: <OrganLifecycle currentUser={currentUser} /> },
       { id: 'surgery',         el: <SurgerySchedule currentUser={currentUser} /> },
+      { id: 'outcomes',        el: <OutcomeAnalytics currentUser={currentUser} /> },
     ];
 
     // Settings + Wizard remount per session (have state tied to context like settingsTab / wizard mode) — render only when active
@@ -632,6 +644,12 @@ function App() {
       matching:   { title: 'Matching & Governance', sub: 'Compatibility rules, hospital distances, override accountability' },
       fairness:   { title: 'Fairness Lab', sub: 'Auto-running fairness analysis, sensitivity reports, bias detection' },
       surgery:    { title: 'Surgery Scheduling & Resources', sub: 'Conflict-free theatre, surgeon and ICU booking with utilization analytics' },
+      outcomes:   {
+        title: 'Post-Transplant Outcomes',
+        sub: currentUser.role === 'super_admin'
+          ? 'Network-wide outcome summaries across transplant hospitals'
+          : 'Follow-up checkpoints, survival analytics, complication trends, and de-identified export',
+      },
       organs:     { title: 'Organ Lifecycle & Cold Chain', sub: 'Live cold ischemia monitoring, utilization analytics, and per-organ timelines' },
       approvals:  { title: 'Approval Board', sub: 'Checklist-gated, sequential sign-off between allocation and transplant' },
       'admin-requests': { title: 'Admin Management', sub: 'Request, review, and manage hospital admin accounts.' },

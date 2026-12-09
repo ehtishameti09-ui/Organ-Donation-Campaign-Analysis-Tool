@@ -1240,6 +1240,69 @@ export const updateSurgeryBookingViaAPI = async (id, status, reason = null) =>
 export const getSurgeryUtilizationViaAPI = async (days = 30) =>
   surgeryRequest(`/utilization?days=${days}`, { fallback: 'Failed to load utilization analytics' });
 
+// ===== Module 10 — Post-Transplant Outcome Analytics =====
+
+const outcomeBase = `${API_BASE}/outcomes`;
+
+const outcomeRequest = async (path, { method = 'GET', body = null, fallback = 'Request failed' } = {}) => {
+  const r = await fetch(`${outcomeBase}${path}`, {
+    method,
+    headers: getHeaders(true),
+    ...(body ? { body: JSON.stringify(body) } : {}),
+  });
+  if (!r.ok) {
+    const e = await r.json().catch(() => ({}));
+    throw new Error(e.errors ? Object.values(e.errors).flat()[0] : (e.message || fallback));
+  }
+  return await r.json();
+};
+
+export const getOutcomeTransplantsViaAPI = async (filter = 'all') =>
+  outcomeRequest(`/transplants?filter=${encodeURIComponent(filter)}`, { fallback: 'Failed to load transplant follow-ups' });
+
+export const recordOutcomeFollowUpViaAPI = async (organId, payload) =>
+  outcomeRequest(`/transplants/${organId}/follow-ups`, {
+    method: 'POST',
+    body: payload,
+    fallback: 'Failed to record follow-up',
+  });
+
+export const scheduleOutcomeAppointmentViaAPI = async (organId, payload) =>
+  outcomeRequest(`/transplants/${organId}/appointments`, {
+    method: 'POST',
+    body: payload,
+    fallback: 'Failed to schedule follow-up appointment',
+  });
+
+export const cancelOutcomeAppointmentViaAPI = async (organId, milestone) =>
+  outcomeRequest(`/transplants/${organId}/appointments/${encodeURIComponent(milestone)}/cancel`, {
+    method: 'POST',
+    body: {},
+    fallback: 'Failed to cancel follow-up appointment',
+  });
+
+export const getOutcomeDashboardViaAPI = async (horizon = '1y') =>
+  outcomeRequest(`/dashboard?horizon=${encodeURIComponent(horizon)}`, { fallback: 'Failed to load outcome dashboard' });
+
+export const getOutcomeRiskTrendsViaAPI = async (quarters = 8) =>
+  outcomeRequest(`/risk-trends?quarters=${quarters}`, { fallback: 'Failed to load outcome trends' });
+
+export const downloadOutcomeCsvViaAPI = async () => {
+  const r = await fetch(`${outcomeBase}/export.csv`, { method: 'GET', headers: getHeaders(true) });
+  if (!r.ok) throw new Error('Failed to export survival data');
+  const blob = await r.blob();
+  const disposition = r.headers.get('Content-Disposition') || '';
+  const match = disposition.match(/filename="([^"]+)"/);
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = match?.[1] || 'transplant_survival.csv';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+};
+
 // ===== Google OAuth =====
 
 // Whether the server has GOOGLE_CLIENT_ID / SECRET set. The button is disabled
@@ -1339,6 +1402,14 @@ export default {
   getSurgicalResourcesViaAPI,
   updateSurgeryBookingViaAPI,
   updateSurgicalResourceViaAPI,
+  // Module 10 — Post-Transplant Outcomes
+  downloadOutcomeCsvViaAPI,
+  cancelOutcomeAppointmentViaAPI,
+  getOutcomeDashboardViaAPI,
+  getOutcomeRiskTrendsViaAPI,
+  getOutcomeTransplantsViaAPI,
+  recordOutcomeFollowUpViaAPI,
+  scheduleOutcomeAppointmentViaAPI,
   // Module 8 — Organ Lifecycle
   addOrganEventViaAPI,
   getOrganMetricsViaAPI,

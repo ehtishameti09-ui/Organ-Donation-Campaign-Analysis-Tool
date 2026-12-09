@@ -21,6 +21,7 @@ use App\Http\Controllers\AdminRequestController;
 use App\Http\Controllers\CaseApprovalController;
 use App\Http\Controllers\OrganController;
 use App\Http\Controllers\SurgeryController;
+use App\Http\Controllers\OutcomeController;
 
 // Public routes (no authentication required)
 Route::post('/register', [AuthController::class, 'register'])->name('register');
@@ -191,6 +192,17 @@ Route::middleware(['auth:sanctum', 'verified.email', 'not.banned', 'audit'])->gr
     Route::patch('/surgery/bookings/{id}',  [SurgeryController::class, 'updateBooking'])->whereNumber('id')->name('surgery.bookings.update');
     Route::get('/surgery/calendar',         [SurgeryController::class, 'month'])->name('surgery.calendar');
     Route::get('/surgery/utilization',      [SurgeryController::class, 'utilization'])->name('surgery.utilization');
+
+    // Module 10 — Post-Transplant Outcome Analytics. Same scoping contract as
+    // Modules 7-9; the controller also limits follow-up writes to the centre
+    // that implanted the organ.
+    Route::get('/outcomes/transplants',                    [OutcomeController::class, 'transplants'])->name('outcomes.transplants');
+    Route::post('/outcomes/transplants/{organId}/follow-ups', [OutcomeController::class, 'record'])->whereNumber('organId')->name('outcomes.record');
+    Route::post('/outcomes/transplants/{organId}/appointments', [OutcomeController::class, 'scheduleAppointment'])->whereNumber('organId')->name('outcomes.appointments.schedule');
+    Route::post('/outcomes/transplants/{organId}/appointments/{milestone}/cancel', [OutcomeController::class, 'cancelAppointment'])->whereNumber('organId')->name('outcomes.appointments.cancel');
+    Route::get('/outcomes/dashboard',                      [OutcomeController::class, 'dashboard'])->name('outcomes.dashboard');
+    Route::get('/outcomes/risk-trends',                    [OutcomeController::class, 'riskTrends'])->name('outcomes.risk-trends');
+    Route::get('/outcomes/export.csv',                     [OutcomeController::class, 'exportCsv'])->name('outcomes.export');
 
     // Admin-only routes
     Route::middleware(['role:super_admin|admin'])->group(function () {

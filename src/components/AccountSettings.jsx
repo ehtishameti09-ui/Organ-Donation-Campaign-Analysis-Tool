@@ -151,8 +151,8 @@ const AccountSettings = ({ user, onUpdate, initialTab, onNavigate }) => {
       { key: 'urgentMatchAlerts',          label: 'Urgent Match Alerts',          desc: 'Alert me when a recipient urgently needs a match for my pledged organs' },
     ],
     recipient: [
-      { key: 'emailNotifications',         label: 'Email Notifications',          desc: 'Receive updates via email' },
-      { key: 'appNotifications',           label: 'In-App Notifications',         desc: 'Show notification badges in the dashboard' },
+      { key: 'emailNotifications',         label: 'Email Notifications',          desc: 'Receive case and follow-up appointment updates by verified email' },
+      { key: 'appNotifications',           label: 'In-App Notifications',         desc: 'Receive account alerts, including follow-up appointments' },
       { key: 'caseStatusUpdates',          label: 'Case Status Updates',          desc: 'Notify me when my recipient case moves to a new status' },
       { key: 'hospitalFeedback',           label: 'Hospital Feedback',            desc: 'Notify me when the hospital asks for more info or updates urgency' },
       { key: 'matchAlerts',                label: 'Match & Opportunity Alerts',   desc: 'Alert me when a potential match is found' },
@@ -1558,7 +1558,7 @@ const AccountSettings = ({ user, onUpdate, initialTab, onNavigate }) => {
                   <div key={n.id} onClick={() => markRead(n.id)}
                     style={{ display: 'flex', alignItems: 'flex-start', gap: '12px', padding: '12px 14px', borderRadius: 'var(--radius)', background: n.read_at ? 'var(--surface)' : 'var(--primary-light)', border: `1px solid ${n.read_at ? 'var(--border)' : 'rgba(26,92,158,.2)'}`, cursor: 'pointer', transition: 'background .15s' }}>
                     <div style={{ width: '32px', height: '32px', background: n.type === 'ban' ? 'var(--danger-light)' : n.type === 'warning' ? 'var(--warning-light)' : 'var(--accent-light)', borderRadius: '8px', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '16px', flexShrink: 0 }}>
-                      {n.type === 'ban' ? '🚫' : n.type === 'warning' ? '⚠️' : n.type === 'delete' ? '🗑️' : n.type === 'appeal_status' ? '⚖️' : '📋'}
+                      {n.type?.startsWith('outcome_appointment_') ? '📅' : n.type === 'ban' ? '🚫' : n.type === 'warning' ? '⚠️' : n.type === 'delete' ? '🗑️' : n.type === 'appeal_status' ? '⚖️' : '📋'}
                     </div>
                     <div style={{ flex: 1, minWidth: 0 }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '3px' }}>
