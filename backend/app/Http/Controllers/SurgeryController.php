@@ -14,6 +14,8 @@ use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
+use App\Rules\MeaningfulText;
+use App\Rules\PersonName;
 
 /**
  * Module 9 — Surgery Scheduling & Resource Allocation.
@@ -110,7 +112,7 @@ class SurgeryController extends Controller
 
         $data = $request->validate([
             'type'    => 'required|in:theatre,icu_bed,surgeon',
-            'name'    => 'required|string|max:120',
+            'name'    => ['required', 'string', 'max:120', MeaningfulText::label()],
             'code'    => 'required|string|max:30',
             'user_id' => 'nullable|integer|exists:users,id',
         ]);
@@ -137,7 +139,7 @@ class SurgeryController extends Controller
     {
         $scope = $this->scope($request, true);
         $data = $request->validate([
-            'name'      => 'sometimes|string|max:120',
+            'name'      => ['sometimes', 'string', 'max:120', MeaningfulText::label()],
             'is_active' => 'sometimes|boolean',
         ]);
 
@@ -185,7 +187,7 @@ class SurgeryController extends Controller
             'scheduled_end'    => 'required|date|after:scheduled_start',
             'organ_id'         => 'nullable|integer|exists:organs,id',
             'case_approval_id' => 'nullable|integer|exists:case_approvals,id',
-            'notes'            => 'nullable|string|max:2000',
+            'notes'            => ['nullable', 'string', 'max:2000', MeaningfulText::freeText()],
         ]);
 
         $start = Carbon::parse($data['scheduled_start']);
@@ -365,7 +367,7 @@ class SurgeryController extends Controller
 
         $data = $request->validate([
             'status' => 'required|in:scheduled,in_progress,completed,cancelled',
-            'reason' => 'nullable|string|max:500',
+            'reason' => ['nullable', 'string', 'max:500', MeaningfulText::freeText()],
         ]);
 
         $b = SurgeryBooking::where('hospital_id', $scope)->findOrFail($id);

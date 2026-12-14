@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { updateUserViaAPI } from '../utils/api';
-import { capitalizeName } from '../utils/auth';
+import { capitalizeName, validateName } from '../utils/auth';
 import { toast } from '../utils/toast';
+import { firstTextError } from '../utils/validation';
 
 /**
  * Post-Google-signup hospital registration form.
@@ -30,6 +31,14 @@ const HospitalRegistrationForm = ({ user, onComplete }) => {
       toast('Please fill in all required fields.', 'error');
       return;
     }
+    const contact = validateName(data.contactPerson);
+    if (!contact.ok) { toast(`Contact person: ${contact.error}`, 'error'); return; }
+    const textError = firstTextError([
+      [data.hospitalName, 'Hospital name', { mode: 'label', required: true, max: 191 }],
+      [data.hospitalAddress, 'Hospital address', { required: true, max: 500 }],
+      [data.city, 'City', { mode: 'label', max: 80 }],
+    ]);
+    if (textError) { toast(textError, 'error'); return; }
 
     setSubmitting(true);
     try {

@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import { getEmployees, addEmployee, updateEmployee, toggleEmployeeStatus, getApprovedHospitals, capitalizeName, validateName, validateEmail, validatePhone } from '../utils/auth';
 import { toast } from '../utils/toast';
+import { firstTextError } from '../utils/validation';
 import Pagination, { usePagination } from './Pagination';
 import { useEmailField, EmailFieldError } from './EmailField';
 
@@ -96,6 +97,11 @@ const EmployeeManagement = ({ currentUser }) => {
     e.preventDefault();
     const nameCheck = validateName(formData.name);
     if (!nameCheck.ok) { toast(nameCheck.error, 'error'); return; }
+    const textError = firstTextError([
+      [formData.department, 'Department', { mode: 'label', max: 100 }],
+      [formData.specialization, 'Specialization', { mode: 'label', max: 100 }],
+    ]);
+    if (textError) { toast(textError, 'error'); return; }
     if (!editingEmployee) {
       const emailCheck = validateEmail(formData.email);
       if (!emailCheck.ok) { toast(emailCheck.error, 'error'); return; }

@@ -3,6 +3,7 @@ import { login, verifyLoginTwoFactor, canRecoverDeletedAccount, restoreDeletedAc
 import { useEmailField, EmailFieldError } from './EmailField';
 import { sendPasswordResetLinkViaAPI, verifyResetCodeViaAPI, resetPasswordViaAPI, resendTwoFactorLoginCode } from '../utils/api';
 import { toast } from '../utils/toast';
+import { firstTextError } from '../utils/validation';
 import GoogleAuthButton from './GoogleAuthButton';
 import { API_BASE } from '../config';
 
@@ -147,6 +148,8 @@ const Login = ({ onLoginSuccess, onCreateAccount }) => {
       toast('Please write at least 20 characters explaining your appeal.', 'error');
       return;
     }
+    const appealError = firstTextError([[appealExplanation, 'Appeal explanation', { min: 20 }]]);
+    if (appealError) { toast(appealError, 'error'); return; }
 
     const target = appealType === 'delete' ? deletedUserInfo : bannedUserInfo;
     if (!target?.id) {

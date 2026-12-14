@@ -23,6 +23,7 @@ const ApprovalBoard      = lazy(() => import('./components/ApprovalBoard'));
 const OrganLifecycle     = lazy(() => import('./components/OrganLifecycle'));
 const SurgerySchedule    = lazy(() => import('./components/SurgerySchedule'));
 const OutcomeAnalytics   = lazy(() => import('./components/OutcomeAnalytics'));
+const GovernanceAlerts   = lazy(() => import('./components/GovernanceAlerts'));
 const AdminRequests      = lazy(() => import('./components/AdminRequests'));
 const HospitalRegistrationForm = lazy(() => import('./components/HospitalRegistrationForm'));
 const VerifyEmail = lazy(() => import('./components/VerifyEmail'));
@@ -431,6 +432,7 @@ function App() {
       items.push({ id: 'organs', label: 'Organ Lifecycle', icon: 'snowflake' });
       items.push({ id: 'surgery', label: 'Surgery Schedule', icon: 'calendar' });
       items.push({ id: 'outcomes', label: 'Post-Transplant Outcomes', icon: 'activity' });
+      items.push({ id: 'governance', label: 'Governance Alerts', icon: 'bell' });
     }
 
     if (currentUser.role === 'admin') {
@@ -447,6 +449,7 @@ function App() {
       items.push({ id: 'organs', label: 'Organ Lifecycle', icon: 'snowflake' });
       items.push({ id: 'surgery', label: 'Surgery Schedule', icon: 'calendar' });
       items.push({ id: 'outcomes', label: 'Post-Transplant Outcomes', icon: 'activity' });
+      items.push({ id: 'governance', label: 'Governance Alerts', icon: 'bell' });
       }
     }
 
@@ -461,6 +464,7 @@ function App() {
       items.push({ id: 'organs', label: 'Organ Lifecycle', icon: 'snowflake' });
       items.push({ id: 'surgery', label: 'Surgery Schedule', icon: 'calendar' });
       items.push({ id: 'outcomes', label: 'Post-Transplant Outcomes', icon: 'activity' });
+      items.push({ id: 'governance', label: 'Governance Alerts', icon: 'bell' });
     }
 
     if (currentUser.role === 'doctor') {
@@ -482,6 +486,7 @@ function App() {
       items.push({ id: 'organs', label: 'Organ Lifecycle', icon: 'snowflake' });
       items.push({ id: 'surgery', label: 'Surgery Schedule', icon: 'calendar' });
       items.push({ id: 'outcomes', label: 'Post-Transplant Outcomes', icon: 'activity' });
+      if (currentUser.linkedHospitalId) items.push({ id: 'governance', label: 'Governance Alerts', icon: 'bell' });
     }
 
     // Settings for all users
@@ -538,6 +543,12 @@ function App() {
                                        currentUser.role === 'doctor' ||
                                        currentUser.role === 'super_admin' ||
                                        currentUser.role === 'auditor';
+      // Module 11 — doctors excluded: these are oversight alerts for hospital
+      // administration, auditors and the super admin.
+      case 'governance':        return (currentUser.role === 'hospital' && currentUser.status === 'approved') ||
+                                       (currentUser.role === 'admin' && !!currentUser.linkedHospitalId) ||
+                                       (currentUser.role === 'auditor' && !!currentUser.linkedHospitalId) ||
+                                       currentUser.role === 'super_admin';
       case 'settings':          return true;
       case 'complete-registration': return currentUser.role === 'donor' || currentUser.role === 'recipient';
       case 'complete-hospital-registration': return currentUser.role === 'hospital';
@@ -564,6 +575,7 @@ function App() {
       { id: 'organs',          el: <OrganLifecycle currentUser={currentUser} /> },
       { id: 'surgery',         el: <SurgerySchedule currentUser={currentUser} /> },
       { id: 'outcomes',        el: <OutcomeAnalytics currentUser={currentUser} /> },
+      { id: 'governance',      el: <GovernanceAlerts currentUser={currentUser} /> },
     ];
 
     // Settings + Wizard remount per session (have state tied to context like settingsTab / wizard mode) — render only when active
@@ -649,6 +661,12 @@ function App() {
         sub: currentUser.role === 'super_admin'
           ? 'Network-wide outcome summaries across transplant hospitals'
           : 'Follow-up checkpoints, survival analytics, complication trends, and de-identified export',
+      },
+      governance: {
+        title: 'Governance Alerts',
+        sub: currentUser.role === 'super_admin'
+          ? 'Network-wide oversight alerts with adjustable thresholds'
+          : 'Oversight alerts for your hospital, kept on record until acknowledged',
       },
       organs:     { title: 'Organ Lifecycle & Cold Chain', sub: 'Live cold ischemia monitoring, utilization analytics, and per-organ timelines' },
       approvals:  { title: 'Approval Board', sub: 'Checklist-gated, sequential sign-off between allocation and transplant' },
@@ -854,6 +872,7 @@ const getNavIcon = (iconName) => {
     scale: <><path d="M12 3v18"/><path d="M5 8h14"/><path d="M5 8 2 14h6L5 8z"/><path d="M19 8l-3 6h6l-3-6z"/><path d="M5 21h14"/></>,
     calendar: <><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></>,
     snowflake: <><line x1="12" y1="2" x2="12" y2="22"/><line x1="3" y1="7" x2="21" y2="17"/><line x1="21" y1="7" x2="3" y2="17"/><polyline points="9 4 12 7 15 4"/><polyline points="9 20 12 17 15 20"/></>,
+    bell: <><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></>,
     checkCircle: <><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></>,
     settings: <><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></>,
   };

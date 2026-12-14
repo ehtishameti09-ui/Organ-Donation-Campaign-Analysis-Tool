@@ -861,8 +861,8 @@ export const calculateSurvivalEstimate = (age, urgencyScore, comorbidityScore) =
   return Math.max(10, Math.min(95, Math.round(base)));
 };
 
-export const updateRecipientCase = async (recipientId, caseData, adminId) => {
-  return await API.updateUserViaAPI(recipientId, caseData);
+export const updateRecipientCase = async (recipientId, caseData) => {
+  return await API.updateRecipientCaseViaAPI(recipientId, caseData);
 };
 
 export const getWaitingTimeAnalytics = async () => {

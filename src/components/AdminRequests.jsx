@@ -9,6 +9,7 @@ import {
 import { validateEmail, validateName, getAllUsers, banUser, softDeleteUser, unbanUser, restoreUser, BAN_CATEGORIES, capitalizeName } from '../utils/auth';
 import { useEmailField, EmailFieldError } from './EmailField';
 import { toast } from '../utils/toast';
+import { firstTextError } from '../utils/validation';
 import Pagination, { usePagination } from './Pagination';
 
 const STATUS_BADGE = {
@@ -463,6 +464,8 @@ const HospitalRequestForm = ({ onSubmitted }) => {
       toast('Justification should be at least 20 characters or left blank.', 'warning');
       return;
     }
+    const textError = firstTextError([[data.justification, 'Justification', { max: 1000 }]]);
+    if (textError) { toast(textError, 'error'); return; }
 
     setBusy(true);
     try {
@@ -637,6 +640,8 @@ const SuperAdminRequestList = ({ requests, onChange }) => {
   const handleSubmit = async () => {
     if (!reviewing) return;
     setBusy(true);
+    const notesError = firstTextError([[notes, mode === 'approve' ? 'Notes' : 'Rejection reason', { max: 500 }]]);
+    if (notesError) { toast(notesError, 'error'); setBusy(false); return; }
     try {
       if (mode === 'approve') {
         if (!password || password.length < 8) {

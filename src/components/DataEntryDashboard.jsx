@@ -2,6 +2,7 @@ import { useState, useMemo, useEffect } from 'react';
 import { getDonors, getRecipients, addDonorRecord, addRecipientRecord, addActivity, calculateSurvivalEstimate, calculateAgeFromDOB, capitalizeName, validateName, validateEmail } from '../utils/auth';
 import { updateUserViaAPI } from '../utils/api';
 import { toast } from '../utils/toast';
+import { firstTextError } from '../utils/validation';
 import { ORGANS } from '../utils/organs';
 import { useEmailField, EmailFieldError } from './EmailField';
 
@@ -74,6 +75,12 @@ const DataEntryDashboard = ({ currentUser }) => {
     e.preventDefault();
     const nameCheck = validateName(formData.name);
     if (!nameCheck.ok) { toast(nameCheck.error, 'error'); return; }
+    const textError = firstTextError([
+      [formData.address, 'Address', { max: 500 }],
+      [formData.diagnosis, 'Diagnosis', { mode: 'label', max: 500 }],
+      [formData.medicalHistory, 'Medical history', {}],
+    ]);
+    if (textError) { toast(textError, 'error'); return; }
     // Email is optional when editing (field is disabled); validate only when supplied.
     if (formData.email && formData.email.trim() !== '') {
       const emailCheck = validateEmail(formData.email);

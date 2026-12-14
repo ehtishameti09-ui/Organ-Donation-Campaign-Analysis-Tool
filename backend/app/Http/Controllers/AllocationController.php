@@ -17,6 +17,8 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use App\Rules\MeaningfulText;
+use App\Rules\PersonName;
 
 class AllocationController extends Controller
 {
@@ -63,8 +65,8 @@ class AllocationController extends Controller
         $this->hospitalScope($request);
         $data = $request->validate([
             'version'     => 'required|string|max:30',
-            'name'        => 'required|string|max:100',
-            'description' => 'nullable|string|max:500',
+            'name'        => ['required', 'string', 'max:100', MeaningfulText::label()],
+            'description' => ['nullable', 'string', 'max:500', MeaningfulText::freeText()],
             'weights'     => 'required|array',
             'weights.urgency'  => 'required|numeric|min:0|max:100',
             'weights.waiting'  => 'required|numeric|min:0|max:100',
@@ -340,8 +342,8 @@ class AllocationController extends Controller
             'selected_recipient_id'  => 'required|integer|exists:users,id',
             'selected_rank'          => 'required|integer|min:1',
             'decision_type'          => 'sometimes|in:confirmed,overridden,rejected',
-            'override_reason'        => 'nullable|string|max:2000',
-            'notes'                  => 'nullable|string|max:2000',
+            'override_reason'        => ['nullable', 'string', 'max:2000', MeaningfulText::freeText()],
+            'notes'                  => ['nullable', 'string', 'max:2000', MeaningfulText::freeText()],
         ]);
 
         $isRejected = ($data['decision_type'] ?? null) === 'rejected';

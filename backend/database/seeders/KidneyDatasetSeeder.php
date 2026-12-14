@@ -6,6 +6,7 @@ use App\Models\ClinicalProfile;
 use App\Models\DonorProfile;
 use App\Models\RecipientProfile;
 use App\Models\User;
+use Database\Seeders\Support\PakistaniNames;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -17,22 +18,6 @@ use Illuminate\Support\Facades\Hash;
  */
 class KidneyDatasetSeeder extends Seeder
 {
-    private array $firstNames = [
-        'Ahmed', 'Ali', 'Hassan', 'Hussain', 'Bilal', 'Faisal', 'Imran', 'Junaid',
-        'Kamran', 'Khalid', 'Nasir', 'Naveed', 'Omar', 'Rashid', 'Saad', 'Salman',
-        'Tariq', 'Umar', 'Usman', 'Waseem', 'Yasir', 'Zain', 'Abdullah', 'Hamza',
-        'Fatima', 'Ayesha', 'Maryam', 'Khadija', 'Sara', 'Zainab', 'Hina', 'Nadia',
-        'Saima', 'Sana', 'Sumaira', 'Asma', 'Bushra', 'Farah', 'Iqra', 'Lubna',
-        'Mehwish', 'Nimra', 'Rabia', 'Samia', 'Tahira', 'Uzma', 'Yasmin', 'Zoya',
-    ];
-
-    private array $lastNames = [
-        'Khan', 'Ahmed', 'Ali', 'Hussain', 'Malik', 'Sheikh', 'Iqbal', 'Hassan',
-        'Raza', 'Qureshi', 'Siddiqui', 'Mahmood', 'Saleem', 'Akhtar', 'Aziz',
-        'Bashir', 'Cheema', 'Dar', 'Ghazi', 'Haider', 'Jamil', 'Khalil', 'Latif',
-        'Mansoor', 'Naqvi', 'Pasha', 'Rauf', 'Shah', 'Tariq', 'Wahid', 'Yousaf',
-    ];
-
     public function run(): void
     {
         $csvPath = database_path('data/kidney_dataset.csv');
@@ -97,7 +82,10 @@ class KidneyDatasetSeeder extends Seeder
         if (User::where('email', $patientEmail)->exists()) return; // idempotent
 
         $patientAge = max(1, (int) ($row['Patient_Age'] ?? 40));
-        $patientName = $this->generateName('recipient', $rowNum);
+        // Gender first, so the name can follow it; and never a name someone
+        // already has (the donor and patient on a row used to share one).
+        $patientGender = $this->randomGender($rowNum);
+        $patientName = PakistaniNames::for($patientId, $patientGender, fn (string $n) => User::where('name', $n)->exists());
 
         $recipient = User::create([
             'name'                  => $patientName,
@@ -135,7 +123,7 @@ class KidneyDatasetSeeder extends Seeder
         ClinicalProfile::create([
             'user_id' => $recipient->id,
             'dob'     => now()->subYears($patientAge)->subDays(rand(0, 365))->format('Y-m-d'),
-            'gender'  => $this->randomGender($rowNum),
+            'gender'  => $patientGender,
         ]);
 
         // ===== DONOR =====
@@ -145,7 +133,8 @@ class KidneyDatasetSeeder extends Seeder
         if (User::where('email', $donorEmail)->exists()) return;
 
         $donorAge = max(18, (int) ($row['Donor_Age'] ?? 35));
-        $donorName = $this->generateName('donor', $rowNum);
+        $donorGender = $this->randomGender($rowNum + 1);
+        $donorName = PakistaniNames::for($donorId, $donorGender, fn (string $n) => User::where('name', $n)->exists());
 
         $donor = User::create([
             'name'                  => $donorName,
@@ -182,15 +171,8 @@ class KidneyDatasetSeeder extends Seeder
         ClinicalProfile::create([
             'user_id' => $donor->id,
             'dob'     => now()->subYears($donorAge)->subDays(rand(0, 365))->format('Y-m-d'),
-            'gender'  => $this->randomGender($rowNum + 1),
+            'gender'  => $donorGender,
         ]);
-    }
-
-    private function generateName(string $type, int $seed): string
-    {
-        $first = $this->firstNames[$seed % count($this->firstNames)];
-        $last  = $this->lastNames[($seed * 7) % count($this->lastNames)];
-        return "{$first} {$last}";
     }
 
     private function randomGender(int $seed): string

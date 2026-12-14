@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { hospitalReviewCase, getHospitalAssignedCases } from '../utils/auth';
 import { toast } from '../utils/toast';
+import { firstTextError } from '../utils/validation';
 import Pagination, { usePagination } from './Pagination';
 
 const DoctorDashboard = ({ currentUser }) => {
@@ -30,6 +31,8 @@ const DoctorDashboard = ({ currentUser }) => {
     if (!reviewAction) { toast('Please select an action.', 'error'); return; }
     if (reviewAction === 'reject' && !reviewNotes.trim()) { toast('Please provide a reason for rejection.', 'error'); return; }
     if (reviewAction === 'request_info' && !reviewNotes.trim()) { toast('Please specify what additional information is needed.', 'error'); return; }
+    const notesError = firstTextError([[reviewNotes, 'Notes', {}]]);
+    if (notesError) { toast(notesError, 'error'); return; }
 
     try {
       await hospitalReviewCase(reviewModal.id, reviewAction, reviewNotes, currentUser.hospitalId || currentUser.id);

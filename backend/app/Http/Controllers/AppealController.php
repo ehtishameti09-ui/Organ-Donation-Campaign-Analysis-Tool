@@ -11,6 +11,8 @@ use App\Services\ActivityLogger;
 use Illuminate\Http\Request;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Validation\Rule;
+use App\Rules\MeaningfulText;
+use App\Rules\PersonName;
 
 class AppealController extends Controller
 {
@@ -31,7 +33,7 @@ class AppealController extends Controller
     {
         $data = $request->validate([
             'user_id'         => ['required', 'integer', 'exists:users,id'],
-            'explanation'     => ['required', 'string', 'min:20'],
+            'explanation'     => ['required', 'string', 'min:20', MeaningfulText::freeText()],
             'evidence'        => ['nullable', 'array'],
             'original_action' => ['required', Rule::in(['ban', 'delete', 'case_rejection'])],
         ]);
@@ -123,7 +125,7 @@ class AppealController extends Controller
         $admin = $request->user();
         $data = $request->validate([
             'decision' => ['required', Rule::in(['uphold', 'reverse', 'modify'])],
-            'notes' => ['required', 'string'],
+            'notes' => ['required', 'string', MeaningfulText::freeText()],
         ]);
 
         if (!$admin->isAdmin()) {
@@ -199,7 +201,7 @@ class AppealController extends Controller
         $user = $request->user();
         $data = $request->validate([
             'hospital_id' => ['required', 'integer', 'exists:users,id'],
-            'appeal_text' => ['required', 'string', 'min:20'],
+            'appeal_text' => ['required', 'string', 'min:20', MeaningfulText::freeText()],
         ]);
         $appeal = CaseAppeal::create([
             'user_id' => $user->id,
@@ -229,7 +231,7 @@ class AppealController extends Controller
 
         $data = $request->validate([
             'decision' => ['required', Rule::in(['reopened', 'rejected_final'])],
-            'notes' => ['nullable', 'string'],
+            'notes' => ['nullable', 'string', MeaningfulText::freeText()],
         ]);
 
         $caseAppeal->update([

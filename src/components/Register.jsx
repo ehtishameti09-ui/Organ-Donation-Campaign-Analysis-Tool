@@ -3,6 +3,7 @@ import { registerUser, registerBasicAccount, addActivity, validateEmail, validat
 import VerifiedCredentialsStep from './VerifiedCredentialsStep';
 import GoogleAuthButton from './GoogleAuthButton';
 import { toast } from '../utils/toast';
+import { firstTextError } from '../utils/validation';
 import { API_BASE } from '../config';
 
 // ============================================================
@@ -304,6 +305,11 @@ const Register = ({ onRegistrationSuccess, onBackToLogin }) => {
     if (!formData.hospitalName.trim() || !formData.registrationNumber.trim() || !formData.licenseNumber.trim() || !formData.phone.trim() || !formData.hospitalAddress.trim()) {
       toast('Please fill all hospital information fields.', 'error'); return false;
     }
+    const hospitalTextError = firstTextError([
+      [formData.hospitalName, 'Hospital name', { mode: 'label', required: true, max: 191 }],
+      [formData.hospitalAddress, 'Hospital address', { required: true, max: 500 }],
+    ]);
+    if (hospitalTextError) { toast(hospitalTextError, 'error'); return false; }
 
     const phoneCheck = validatePhone(formData.phone);
     if (!phoneCheck.ok) {

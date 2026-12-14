@@ -12,6 +12,7 @@ import {
 } from '../utils/api';
 import { formatOrgan } from '../utils/organs';
 import { toast } from '../utils/toast';
+import { firstTextError } from '../utils/validation';
 import HelpPanel from './HelpPanel';
 import Pagination, { usePagination } from './Pagination';
 
@@ -425,6 +426,8 @@ const BookingDetail = ({ b, busy, canWrite, onClose, onStatus }) => {
           <button className="btn btn-primary" style={{ fontSize: '12.5px', marginTop: '7px', background: '#c5371f', borderColor: '#c5371f' }}
             disabled={busy || reason.trim().length < 5}
             onClick={async () => {
+              const err = firstTextError([[reason, 'Cancellation reason', { required: true, min: 5, max: 500 }]]);
+              if (err) { toast(err, 'error'); return; }
               const ok = await onStatus(b.id, 'cancelled', reason);
               if (ok) { setCancelOpen(false); setReason(''); }
             }}>
@@ -612,6 +615,8 @@ const BookSurgeryModal = ({ date, resources, onClose, onDone }) => {
   }, []);
 
   const submit = async () => {
+    const notesError = firstTextError([[notes, 'Notes', { max: 2000 }]]);
+    if (notesError) { toast(notesError, 'error'); return; }
     setBusy(true);
     setConflicts([]);
     try {
@@ -747,6 +752,8 @@ const ResourcesModal = ({ resources, canWrite, onClose, onChanged }) => {
   const [busy, setBusy] = useState(false);
 
   const add = async () => {
+    const nameError = firstTextError([[name, 'Name', { mode: 'label', required: true, max: 120 }]]);
+    if (nameError) { toast(nameError, 'error'); return; }
     setBusy(true);
     try {
       await createSurgicalResourceViaAPI({ type, name, code });

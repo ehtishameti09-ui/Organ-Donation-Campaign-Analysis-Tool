@@ -5,6 +5,7 @@ import Pagination, { usePagination } from './Pagination';
 import DocumentViewer from './DocumentViewer';
 import { useEmailField, EmailFieldError } from './EmailField';
 import { toast } from '../utils/toast';
+import { firstTextError } from '../utils/validation';
 
 const UserManagement = ({ currentUser }) => {
   const [users, setUsers] = useState([]);
@@ -126,6 +127,8 @@ const UserManagement = ({ currentUser }) => {
 
   const handleBanUser = async () => {
     const { userId, userName, category, detailedReason, banType, banDuration } = banModalData;
+    const banReasonError = firstTextError([[detailedReason, 'Detailed reason', { required: true, min: 10 }]]);
+    if (banReasonError) { toast(banReasonError, 'error'); return; }
 
     if (currentUser.linkedHospitalId) {
       const target = users.find(u => u.id === userId);
@@ -183,6 +186,8 @@ const UserManagement = ({ currentUser }) => {
   const handleCategorySubmit = async () => {
     if (!selectedCategory) { toast('Please select a violation category.', 'error'); return; }
     if (!categoryModalData.reason.trim()) { toast('Please enter a detailed reason.', 'error'); return; }
+    const categoryReasonError = firstTextError([[categoryModalData.reason, 'Detailed reason', { required: true, min: 10 }]]);
+    if (categoryReasonError) { toast(categoryReasonError, 'error'); return; }
 
     if (currentUser.linkedHospitalId) {
       const target = users.find(u => u.id === categoryModalData.userId);
@@ -225,6 +230,8 @@ const UserManagement = ({ currentUser }) => {
       toast('Please select a decision.', 'error');
       return;
     }
+    const reviewError = firstTextError([[notes, 'Review notes', {}]]);
+    if (reviewError) { toast(reviewError, 'error'); return; }
 
     if (!notes.trim()) {
       toast('Please provide review notes.', 'error');
@@ -347,6 +354,8 @@ const UserManagement = ({ currentUser }) => {
 
   const submitRegistrationAction = async () => {
     if (!selectedRegistration) return;
+    const messageError = firstTextError([[modalMessage, modalAction === 'approve' ? 'Feedback' : modalAction === 'reject' ? 'Rejection reason' : 'Information request', { min: modalAction === 'approve' ? 0 : 5, max: 1000 }]]);
+    if (messageError) { toast(messageError, 'error'); return; }
 
     try {
       if (modalAction === 'approve') {

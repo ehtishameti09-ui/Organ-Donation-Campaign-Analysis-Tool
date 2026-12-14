@@ -42,3 +42,13 @@ Schedule::command('offers:check-stalled')
     ->everyFiveMinutes()
     ->withoutOverlapping()
     ->runInBackground();
+
+// Module 11 — governance alerts. The dashboard also re-evaluates when it is more
+// than a minute stale; this sweep is what raises alerts (and emails the critical
+// ones) when nobody has the page open. Five minutes matches the other sweeps:
+// none of these rules move faster than that except failed sign-ins, and those
+// are already rate-limited at the login endpoint.
+Schedule::command('governance:evaluate')
+    ->everyFiveMinutes()
+    ->withoutOverlapping()
+    ->runInBackground();

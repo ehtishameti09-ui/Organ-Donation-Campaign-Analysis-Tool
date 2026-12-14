@@ -22,6 +22,7 @@ class RecipientProfile extends Model
         'rejected_by', 'rejection_reason', 'rejected_at',
         'account_type', 'patient_name', 'guardian_name',
         'guardian_relationship', 'guardian_cnic', 'guardian_phone',
+        'lab_values', 'clinical_notes', 'case_updated_at', 'case_updated_by',
     ];
 
     protected function casts(): array
@@ -29,6 +30,7 @@ class RecipientProfile extends Model
         return [
             'urgency_score' => 'float',
             'comorbidity' => 'float',
+            'case_updated_at' => 'datetime',
             'consent_signed' => 'boolean',
             'waiting_list_visibility' => 'boolean',
             'travel_ready' => 'boolean',

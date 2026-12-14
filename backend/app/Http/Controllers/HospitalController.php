@@ -10,6 +10,8 @@ use App\Services\ActivityLogger;
 use Illuminate\Http\Request;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\Cache;
+use App\Rules\MeaningfulText;
+use App\Rules\PersonName;
 
 class HospitalController extends Controller
 {
@@ -111,7 +113,7 @@ class HospitalController extends Controller
             return response()->json(['message' => 'Not a hospital user.'], 422);
         }
 
-        $data = $request->validate(['feedback' => ['nullable', 'string', 'max:1000']]);
+        $data = $request->validate(['feedback' => ['nullable', 'string', 'max:1000', MeaningfulText::freeText()]]);
 
         $hospital->update(['status' => 'approved']);
         Cache::forget('hospitals:overview:v1');
@@ -142,7 +144,7 @@ class HospitalController extends Controller
     {
         if ($denied = $this->assertMayDecideOnHospitals($request)) return $denied;
 
-        $data = $request->validate(['reason' => ['required', 'string', 'min:5']]);
+        $data = $request->validate(['reason' => ['required', 'string', 'min:5', MeaningfulText::freeText()]]);
         $hospital->update(['status' => 'rejected']);
         Cache::forget('hospitals:overview:v1');
         HospitalProfile::where('user_id', $hospital->id)->update([
@@ -169,7 +171,7 @@ class HospitalController extends Controller
     {
         if ($denied = $this->assertMayDecideOnHospitals($request)) return $denied;
 
-        $data = $request->validate(['message' => ['required', 'string', 'min:5']]);
+        $data = $request->validate(['message' => ['required', 'string', 'min:5', MeaningfulText::freeText()]]);
         $hospital->update(['status' => 'info_requested']);
         Cache::forget('hospitals:overview:v1');
         HospitalProfile::where('user_id', $hospital->id)->update(['admin_message' => $data['message']]);

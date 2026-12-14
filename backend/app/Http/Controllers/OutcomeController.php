@@ -20,6 +20,8 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Validation\Rule;
+use App\Rules\MeaningfulText;
+use App\Rules\PersonName;
 
 /**
  * Module 10 — Post-Transplant Outcome Analytics.
@@ -186,8 +188,8 @@ class OutcomeController extends Controller
             'milestone'   => ['required', Rule::in(TransplantFollowUp::milestoneKeys())],
             'scheduled_at'=> 'required|date',
             'timezone'    => ['nullable', 'timezone'],
-            'location'    => 'nullable|string|max:180',
-            'notes'       => 'nullable|string|max:1000',
+            'location'    => ['nullable', 'string', 'max:180', MeaningfulText::freeText()],
+            'notes'       => ['nullable', 'string', 'max:1000', MeaningfulText::freeText()],
         ]);
         $timezone = $data['timezone'] ?? config('app.timezone', 'UTC');
         $scheduledAt = Carbon::parse($data['scheduled_at'], $timezone)->utc();
@@ -580,8 +582,8 @@ class OutcomeController extends Controller
             'graft_status'    => 'required|in:functioning,failed',
             'complications'   => 'nullable|array',
             'complications.*' => ['string', Rule::in(array_keys(config('outcomes.complications')))],
-            'cause_of_death'  => 'nullable|string|max:500|required_if:patient_status,deceased',
-            'notes'           => 'nullable|string|max:2000',
+            'cause_of_death'  => ['nullable', 'string', 'min:3', 'max:500', 'required_if:patient_status,deceased', MeaningfulText::label()],
+            'notes'           => ['nullable', 'string', 'max:2000', MeaningfulText::freeText()],
             'assessed_on'     => 'required|date|before_or_equal:today',
         ], [
             'cause_of_death.required_if'   => 'Please record the cause of death.',

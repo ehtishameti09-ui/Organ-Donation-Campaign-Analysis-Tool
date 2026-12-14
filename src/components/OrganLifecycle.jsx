@@ -10,6 +10,7 @@ import {
 } from '../utils/api';
 import { ORGANS, formatOrgan } from '../utils/organs';
 import { toast } from '../utils/toast';
+import { firstTextError } from '../utils/validation';
 import HelpPanel from './HelpPanel';
 import Pagination, { usePagination } from './Pagination';
 
@@ -503,6 +504,10 @@ const OrganDetail = ({ o, busy, canWrite, onClose, onStatus, onNote }) => {
               <button className="btn btn-primary" style={{ fontSize: '12.5px', width: '100%' }}
                 disabled={busy || !target || (needsReason && reason.trim().length < 5)}
                 onClick={async () => {
+                  if (needsReason) {
+                    const err = firstTextError([[reason, 'Reason', { required: true, min: 5, max: 500 }]]);
+                    if (err) { toast(err, 'error'); return; }
+                  }
                   const ok = await onStatus(target, needsReason ? reason : null, null);
                   if (ok) { setTarget(''); setReason(''); }
                 }}>
@@ -517,6 +522,11 @@ const OrganDetail = ({ o, busy, canWrite, onClose, onStatus, onNote }) => {
               <button className="btn btn-outline" style={{ fontSize: '12.5px', width: '100%' }}
                 disabled={busy || noteTitle.trim().length < 3}
                 onClick={async () => {
+                  const err = firstTextError([
+                    [noteTitle, 'Title', { required: true, min: 3, max: 160 }],
+                    [noteDesc, 'Detail', { max: 1000 }],
+                  ]);
+                  if (err) { toast(err, 'error'); return; }
                   const ok = await onNote(noteTitle, noteDesc);
                   if (ok) { setNoteTitle(''); setNoteDesc(''); }
                 }}>

@@ -11,6 +11,7 @@ import {
   setApprovalModeViaAPI,
 } from '../utils/api';
 import { toast } from '../utils/toast';
+import { firstTextError } from '../utils/validation';
 import HelpPanel from './HelpPanel';
 import Pagination, { usePagination } from './Pagination';
 
@@ -173,6 +174,13 @@ const ApprovalBoard = ({ currentUser }) => {
 
   // A completed approval changes the timings, so let the next visit refetch.
   const invalidateMetrics = () => setMetricsLoaded(false);
+
+  // Free-text fields must be written in words; the server enforces the same rule.
+  const textOk = (value, label, opts) => {
+    const err = firstTextError([[value, label, { max: 2000, ...opts }]]);
+    if (err) toast(err, 'error');
+    return !err;
+  };
 
   const openCase = async (id) => {
     try {
@@ -433,9 +441,10 @@ const ApprovalBoard = ({ currentUser }) => {
               onClose={() => setSelected(null)}
               onToggleItem={toggleChecklistItem}
               onSetMode={(v) => act(() => setApprovalModeViaAPI(selected.id, v), v ? 'Dual sign-off required' : 'Switched to single sign-off')}
-              onDoctorApprove={() => act(() => doctorApproveCaseViaAPI(selected.id, notes), 'Clinical sign-off recorded')}
-              onAdminConfirm={() => act(() => adminConfirmCaseViaAPI(selected.id, notes), 'Case approved — donor and recipient notified')}
+              onDoctorApprove={() => textOk(notes, 'Notes') && act(() => doctorApproveCaseViaAPI(selected.id, notes), 'Clinical sign-off recorded')}
+              onAdminConfirm={() => textOk(notes, 'Notes') && act(() => adminConfirmCaseViaAPI(selected.id, notes), 'Case approved — donor and recipient notified')}
               onReject={async () => {
+                if (!textOk(rejectReason, 'Rejection reason', { required: true })) return;
                 const ok = await act(() => rejectCaseViaAPI(selected.id, rejectReason), 'Case rejected — donor and recipient notified');
                 if (ok) { setRejectOpen(false); setRejectReason(''); }
               }}
@@ -444,6 +453,7 @@ const ApprovalBoard = ({ currentUser }) => {
                 // server knows whether a decline found a next candidate, and
                 // guessing here would risk telling the user the organ was passed
                 // on when it was not.
+                if (!(accept ? textOk(notes, 'Notes') : textOk(offerReason, 'Reason for declining', { required: true }))) return;
                 let apiMessage = null;
                 const ok = await act(async () => {
                   const r = await respondToOfferViaAPI(

@@ -13,6 +13,8 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Storage;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Symfony\Component\HttpFoundation\StreamedResponse;
+use App\Rules\MeaningfulText;
+use App\Rules\PersonName;
 
 class DocumentController extends Controller
 {
@@ -148,7 +150,7 @@ class DocumentController extends Controller
 
         $data = $request->validate([
             'status' => ['required', 'in:approved,rejected'],
-            'notes' => ['nullable', 'string'],
+            'notes' => ['nullable', 'string', MeaningfulText::freeText()],
         ]);
         $document->update([
             'status' => $data['status'],

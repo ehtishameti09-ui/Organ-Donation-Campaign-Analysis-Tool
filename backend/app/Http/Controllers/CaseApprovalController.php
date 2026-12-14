@@ -12,6 +12,8 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use App\Rules\MeaningfulText;
+use App\Rules\PersonName;
 
 /**
  * Module 7 — Hospital Approval Board.
@@ -403,8 +405,8 @@ class CaseApprovalController extends Controller
 
         $data = $request->validate([
             'accept' => 'required|boolean',
-            'reason' => "required_if:accept,false|nullable|string|min:{$min}|max:2000",
-            'notes'  => 'nullable|string|max:2000',
+            'reason' => ['required_if:accept,false', 'nullable', 'string', "min:{$min}", 'max:2000', MeaningfulText::freeText()],
+            'notes'  => ['nullable', 'string', 'max:2000', MeaningfulText::freeText()],
         ]);
 
         [$approval, $side] = $this->findScoped($request, $id, true, 'recipient');
@@ -560,7 +562,7 @@ class CaseApprovalController extends Controller
     /** POST /api/approvals/{id}/doctor-approve — stage 1 of the sequential workflow. */
     public function doctorApprove(Request $request, int $id): JsonResponse
     {
-        $data = $request->validate(['notes' => 'nullable|string|max:2000']);
+        $data = $request->validate(['notes' => ['nullable', 'string', 'max:2000', MeaningfulText::freeText()]]);
         [$approval, $side] = $this->findScoped($request, $id, true, 'donor');
         $user = $request->user();
 
@@ -589,7 +591,7 @@ class CaseApprovalController extends Controller
      */
     public function adminConfirm(Request $request, int $id): JsonResponse
     {
-        $data = $request->validate(['notes' => 'nullable|string|max:2000']);
+        $data = $request->validate(['notes' => ['nullable', 'string', 'max:2000', MeaningfulText::freeText()]]);
         [$approval, $side] = $this->findScoped($request, $id, true, 'donor');
         $user = $request->user();
 
@@ -630,7 +632,7 @@ class CaseApprovalController extends Controller
     {
         $min = (int) config('governance.rejection_reason_min', 20);
 
-        $data = $request->validate(['reason' => "required|string|min:{$min}|max:2000"]);
+        $data = $request->validate(['reason' => ['required', 'string', "min:{$min}", 'max:2000', MeaningfulText::freeText()]]);
         [$approval, $side] = $this->findScoped($request, $id, true, 'donor');
         $user = $request->user();
 

@@ -13,6 +13,8 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use App\Rules\MeaningfulText;
+use App\Rules\PersonName;
 
 /**
  * Module 8 — Organ Lifecycle & Cold Chain Monitoring.
@@ -243,8 +245,8 @@ class OrganController extends Controller
     {
         $data = $request->validate([
             'status' => 'required|in:available,allocated,in_transit,transplanted,discarded,expired',
-            'reason' => 'nullable|string|max:500',
-            'note'   => 'nullable|string|max:500',
+            'reason' => ['nullable', 'string', 'max:500', MeaningfulText::freeText()],
+            'note'   => ['nullable', 'string', 'max:500', MeaningfulText::freeText()],
         ]);
 
         $organ = $this->findScoped($request, $id, true);
@@ -298,8 +300,8 @@ class OrganController extends Controller
     public function addEvent(Request $request, int $id): JsonResponse
     {
         $data = $request->validate([
-            'title'       => 'required|string|max:160',
-            'description' => 'nullable|string|max:1000',
+            'title'       => ['required', 'string', 'max:160', MeaningfulText::freeText()],
+            'description' => ['nullable', 'string', 'max:1000', MeaningfulText::freeText()],
         ]);
 
         $organ = $this->findScoped($request, $id, true);

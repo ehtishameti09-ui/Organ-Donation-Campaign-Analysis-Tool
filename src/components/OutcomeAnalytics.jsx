@@ -10,6 +10,7 @@ import {
 } from '../utils/api';
 import { formatOrgan } from '../utils/organs';
 import { toast } from '../utils/toast';
+import { validateText, fieldErrorStyle } from '../utils/validation';
 import HelpPanel from './HelpPanel';
 import Pagination, { usePagination } from './Pagination';
 
@@ -307,7 +308,28 @@ const OutcomeAnalytics = ({ currentUser }) => {
   const riskPagination = usePagination(trends?.quarters || [], 5);
   const canSchedule = ['hospital', 'admin', 'doctor'].includes(currentUser?.role) && !readOnly;
 
+  // Field errors for the two forms. Shown as soon as the user types something
+  // invalid, and for empty required fields once they try to save.
+  const [triedSave, setTriedSave] = useState(false);
+  const recordErrors = (() => {
+    if (!form) return {};
+    const deceased = form.patient_status === 'deceased';
+    const cause = validateText(form.cause_of_death, 'Cause of death', { mode: 'label', required: deceased, min: 3, max: 500 });
+    const notes = validateText(form.notes, 'Clinical notes', { max: 2000 });
+    const show = (r, value) => (!r.ok && (triedSave || (value || '').trim()) ? r.error : null);
+    return {
+      cause_of_death: deceased ? show(cause, form.cause_of_death) : null,
+      notes: show(notes, form.notes),
+    };
+  })();
+  const appointmentErrors = (() => {
+    const loc = validateText(appointmentForm.location, 'Clinic or location', { max: 180 });
+    const notes = validateText(appointmentForm.notes, 'Appointment notes', { max: 1000 });
+    return { location: loc.ok ? null : loc.error, notes: notes.ok ? null : notes.error };
+  })();
+
   const openRecord = (row, m) => {
+    setTriedSave(false);
     setAppointmentTarget(null);
     setSelected(row);
     setMilestone(m.key);
@@ -323,6 +345,13 @@ const OutcomeAnalytics = ({ currentUser }) => {
 
   const save = async () => {
     if (!selected || !milestone) return;
+    setTriedSave(true);
+    const deceased = form.patient_status === 'deceased';
+    const check = [
+      deceased && validateText(form.cause_of_death, 'Cause of death', { mode: 'label', required: true, min: 3, max: 500 }),
+      validateText(form.notes, 'Clinical notes', { max: 2000 }),
+    ].find(r => r && !r.ok);
+    if (check) { toast(check.error, 'error'); return; }
     setSaving(true);
     try {
       await recordOutcomeFollowUpViaAPI(selected.organ_id, {
@@ -355,6 +384,8 @@ const OutcomeAnalytics = ({ currentUser }) => {
 
   const saveAppointment = async () => {
     if (!appointmentTarget || !appointmentForm.scheduled_at) return;
+    const apptError = appointmentErrors.location || appointmentErrors.notes;
+    if (apptError) { toast(apptError, 'error'); return; }
     setScheduling(true);
     try {
       const result = await scheduleOutcomeAppointmentViaAPI(appointmentTarget.row.organ_id, {
@@ -774,7 +805,16 @@ const OutcomeAnalytics = ({ currentUser }) => {
               {form.patient_status === 'deceased' ? (
                 <div className="form-group">
                   <label className="form-label">Cause of death</label>
-                  <input className="form-input" value={form.cause_of_death} placeholder="Record the documented cause" onChange={e => setForm(p => ({ ...p, cause_of_death: e.target.value }))} />
+                  <input
+                    className="form-input"
+                    value={form.cause_of_death}
+                    maxLength={500}
+                    placeholder="e.g. Sepsis, cardiac arrest"
+                    aria-invalid={!!recordErrors.cause_of_death}
+                    style={recordErrors.cause_of_death ? { borderColor: 'var(--danger, #e15b64)' } : undefined}
+                    onChange={e => setForm(p => ({ ...p, cause_of_death: e.target.value }))}
+                  />
+                  {recordErrors.cause_of_death && <div role="alert" style={fieldErrorStyle}>{recordErrors.cause_of_death}</div>}
                 </div>
               ) : (
                 <div aria-hidden="true" />
@@ -807,8 +847,11 @@ const OutcomeAnalytics = ({ currentUser }) => {
                 rows="3"
                 value={form.notes}
                 placeholder="Add relevant clinical observations..."
+                maxLength={2000}
+                aria-invalid={!!recordErrors.notes}
                 onChange={e => setForm(p => ({ ...p, notes: e.target.value }))}
               />
+              {recordErrors.notes && <div role="alert" style={fieldErrorStyle}>{recordErrors.notes}</div>}
             </div>
             </div>
             <footer className="modal-footer">
@@ -856,8 +899,10 @@ const OutcomeAnalytics = ({ currentUser }) => {
                   maxLength="180"
                   placeholder="e.g. Transplant clinic, Room 3"
                   value={appointmentForm.location}
+                  aria-invalid={!!appointmentErrors.location}
                   onChange={e => setAppointmentForm(p => ({ ...p, location: e.target.value }))}
                 />
+                {appointmentErrors.location && <div role="alert" style={fieldErrorStyle}>{appointmentErrors.location}</div>}
               </div>
               <div className="form-group" style={{ marginBottom: 0 }}>
                 <label className="form-label">Appointment notes <span className="label-hint">(optional)</span></label>
@@ -867,8 +912,10 @@ const OutcomeAnalytics = ({ currentUser }) => {
                   maxLength="1000"
                   placeholder="Preparation or visit instructions"
                   value={appointmentForm.notes}
+                  aria-invalid={!!appointmentErrors.notes}
                   onChange={e => setAppointmentForm(p => ({ ...p, notes: e.target.value }))}
                 />
+                {appointmentErrors.notes && <div role="alert" style={fieldErrorStyle}>{appointmentErrors.notes}</div>}
               </div>
             </div>
             <footer className="modal-footer">

@@ -13,6 +13,7 @@ import {
   getPendingAllocationsViaAPI,
 } from '../utils/api';
 import { toast } from '../utils/toast';
+import { firstTextError } from '../utils/validation';
 import { ORGAN_GROUPS, formatOrgan } from '../utils/organs';
 import HelpPanel from './HelpPanel';
 import Pagination, { usePagination } from './Pagination';
@@ -390,6 +391,10 @@ const RunTab = ({ donors, policies, onRunComplete }) => {
           submitting={submittingDecision}
           onClose={() => setDecideTarget(null)}
           onConfirm={async () => {
+            if (decideTarget.rank > 1) {
+              const err = firstTextError([[overrideReason, 'Override justification', { max: 2000 }]]);
+              if (err) { toast(err, 'error'); return; }
+            }
             setSubmittingDecision(true);
             try {
               await createAllocationDecisionViaAPI({
@@ -496,6 +501,11 @@ const PoliciesTab = ({ policies, onChange }) => {
       toast('Version and name required', 'warning');
       return;
     }
+    const policyError = firstTextError([
+      [newPolicy.name, 'Policy name', { mode: 'label', required: true, max: 100 }],
+      [newPolicy.description, 'Description', { max: 500 }],
+    ]);
+    if (policyError) { toast(policyError, 'error'); return; }
     if (Math.abs(weightSum - 100) > 0.01) {
       toast(`Weights must sum to 100 (got ${weightSum})`, 'error');
       return;
@@ -994,6 +1004,8 @@ const AutoMatchTab = ({ onAction }) => {
       toast('Rejection reason must be at least 20 characters.', 'error');
       return;
     }
+    const reasonError = firstTextError([[overrideReason, mode === 'reject' ? 'Rejection reason' : 'Reason', { max: 2000 }]]);
+    if (reasonError) { toast(reasonError, 'error'); return; }
     setSubmitting(true);
     try {
       await createAllocationDecisionViaAPI({

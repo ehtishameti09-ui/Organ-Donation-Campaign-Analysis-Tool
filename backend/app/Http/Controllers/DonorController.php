@@ -13,6 +13,8 @@ use App\Services\ActivityLogger;
 use Illuminate\Http\Request;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Validation\Rule;
+use App\Rules\MeaningfulText;
+use App\Rules\PersonName;
 
 class DonorController extends Controller
 {
@@ -52,16 +54,16 @@ class DonorController extends Controller
             'gender' => ['required', Rule::in(['Male', 'Female', 'Other'])],
             'blood_type' => ['required', Rule::in(['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'])],
             'phone' => ['required', 'string', 'max:30', new \App\Rules\ValidPhone],
-            'address' => ['required', 'string', 'max:500'],
+            'address' => ['required', 'string', 'max:500', MeaningfulText::freeText()],
             'pledged_organs' => ['required', 'array', 'min:1'],
             'donation_type' => ['required', Rule::in(['deceased', 'living', 'both'])],
             'family_informed' => ['required', 'boolean'],
-            'next_of_kin' => ['nullable', 'string', 'max:191'],
-            'medical_history' => ['nullable', 'string'],
-            'current_medications' => ['nullable', 'string'],
-            'emergency_contact_name' => ['nullable', 'string', 'max:191'],
+            'next_of_kin' => ['nullable', 'string', 'max:191', new PersonName],
+            'medical_history' => ['nullable', 'string', MeaningfulText::freeText()],
+            'current_medications' => ['nullable', 'string', MeaningfulText::freeText()],
+            'emergency_contact_name' => ['nullable', 'string', 'max:191', new PersonName],
             'emergency_contact_phone' => ['nullable', 'string', 'max:30', new \App\Rules\ValidPhone],
-            'emergency_contact_relation' => ['nullable', 'string', 'max:50'],
+            'emergency_contact_relation' => ['nullable', 'string', 'max:50', MeaningfulText::label()],
             'preferred_hospital_id' => ['required', 'integer', Rule::exists('users', 'id')->where('role', 'hospital')->where('status', 'approved')],
         ]);
 
@@ -130,7 +132,7 @@ class DonorController extends Controller
 
         $data = $request->validate([
             'action' => ['required', Rule::in(['approve', 'reject', 'request_info'])],
-            'notes' => ['nullable', 'string'],
+            'notes' => ['nullable', 'string', MeaningfulText::freeText()],
         ]);
 
         $statusMap = ['approve' => 'approved', 'reject' => 'rejected', 'request_info' => 'info_requested'];
@@ -170,9 +172,9 @@ class DonorController extends Controller
     {
         $user = $request->user();
         $data = $request->validate([
-            'full_name' => ['required', 'string', 'max:191'],
+            'full_name' => ['required', 'string', 'max:191', new PersonName],
             'cnic' => ['required', 'regex:/^\d{5}-\d{7}-\d$/'],
-            'signature' => ['required', 'string'],
+            'signature' => ['required', 'string', 'max:191', new PersonName],
             'free_will_declared' => ['required', 'accepted'],
         ]);
 

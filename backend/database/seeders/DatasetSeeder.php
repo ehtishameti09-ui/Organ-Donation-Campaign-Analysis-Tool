@@ -7,6 +7,7 @@ use App\Models\HospitalProfile;
 use App\Models\DonorProfile;
 use App\Models\RecipientProfile;
 use App\Models\ClinicalProfile;
+use Database\Seeders\Support\PakistaniNames;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Str;
@@ -99,6 +100,7 @@ class DatasetSeeder extends Seeder
             [$donorId, $age, $bloodType, $organDonated, $approval] = $row;
 
             $email = 'donor.' . strtolower($donorId) . '@dataset.odcat.com';
+            [$name, $gender] = $this->personFor($email, $donorId);
 
             $verificationStatus = $approval === 'Yes' ? 'approved' : 'submitted';
             $caseStatus         = $approval === 'Yes' ? 'active'   : 'submitted';
@@ -106,7 +108,7 @@ class DatasetSeeder extends Seeder
             $user = User::updateOrCreate(
                 ['email' => $email],
                 [
-                    'name'                  => "Donor {$donorId}",
+                    'name'                  => $name,
                     'password'              => 'Dataset@123',
                     'role'                  => 'donor',
                     'status'                => 'approved',
@@ -143,7 +145,7 @@ class DatasetSeeder extends Seeder
                 ['user_id' => $user->id],
                 [
                     'age'    => $age,
-                    'gender' => $this->randomGender(),
+                    'gender' => $gender,
                     'dob'    => Carbon::now()->subYears($age)->subDays(rand(0, 364))->toDateString(),
                 ]
             );
@@ -227,6 +229,7 @@ class DatasetSeeder extends Seeder
              $urgencyScore, $organStatus, $survivalPct] = $row;
 
             $email = 'patient.' . strtolower($patientId) . '@dataset.odcat.com';
+            [$name, $gender] = $this->personFor($email, $patientId);
 
             $caseStatus = match ($organStatus) {
                 'Transplanted' => 'approved',
@@ -237,7 +240,7 @@ class DatasetSeeder extends Seeder
             $user = User::updateOrCreate(
                 ['email' => $email],
                 [
-                    'name'                  => "Patient {$patientId}",
+                    'name'                  => $name,
                     'password'              => 'Dataset@123',
                     'role'                  => 'recipient',
                     'status'                => 'approved',
@@ -276,7 +279,7 @@ class DatasetSeeder extends Seeder
                 ['user_id' => $user->id],
                 [
                     'age'             => $age,
-                    'gender'          => $this->randomGender(),
+                    'gender'          => $gender,
                     'dob'             => Carbon::now()->subYears($age)->subDays(rand(0, 364))->toDateString(),
                     'medical_history' => $diagnosis . '. Awaiting ' . strtolower($organRequired) . ' transplant.',
                 ]
@@ -285,6 +288,23 @@ class DatasetSeeder extends Seeder
             $count++;
         }
         return $count;
+    }
+
+    /**
+     * Name and gender for a dataset person. On a re-run the gender already on
+     * file is kept, so the name (which follows it) stays the same too.
+     *
+     * @return array{0: string, 1: string}
+     */
+    private function personFor(string $email, string $datasetId): array
+    {
+        $existing = User::where('email', $email)->with('clinicalProfile')->first();
+        $gender = $existing?->clinicalProfile?->gender ?: $this->randomGender();
+
+        $name = PakistaniNames::for($datasetId, $gender,
+            fn (string $n) => User::where('name', $n)->where('email', '!=', $email)->exists());
+
+        return [$name, $gender];
     }
 
     private function randomGender(): string

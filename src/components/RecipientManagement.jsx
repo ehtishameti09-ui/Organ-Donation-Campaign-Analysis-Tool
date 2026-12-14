@@ -5,6 +5,7 @@ import {
 } from '../utils/auth';
 import { generateRegistrationPDF } from '../utils/pdfReport';
 import { toast } from '../utils/toast';
+import { firstTextError } from '../utils/validation';
 import { ORGANS_LOWER as ORGANS } from '../utils/organs';
 import Pagination, { usePagination } from './Pagination';
 import DocumentViewer from './DocumentViewer';
@@ -185,15 +186,18 @@ const RecipientManagement = ({ currentUser }) => {
       toast('Please fill diagnosis, age, and organ needed.', 'error');
       return;
     }
+    const textError = firstTextError([
+      [caseForm.diagnosis, 'Diagnosis', { mode: 'label', required: true, max: 500 }],
+      [caseForm.labValues, 'Lab values', {}],
+      [caseForm.clinicalNotes, 'Clinical notes', { max: 2000 }],
+    ]);
+    if (textError) { toast(textError, 'error'); return; }
     setSaving(true);
     try {
-      await updateRecipientCase(selectedRecipient.id, {
-        ...caseForm,
-        daysOnWaitlist: Math.round((new Date() - new Date(selectedRecipient.registrationDate)) / (1000 * 60 * 60 * 24))
-      }, currentUser.id);
+      const result = await updateRecipientCase(selectedRecipient.id, caseForm);
       await loadRecipients();
       setShowModal(false);
-      toast('Recipient case updated!', 'success');
+      toast(result?.changed?.length ? 'Recipient case updated.' : 'No changes to save.', result?.changed?.length ? 'success' : 'info');
     } catch (e) {
       toast(e.message || 'Update failed.', 'error');
     } finally {

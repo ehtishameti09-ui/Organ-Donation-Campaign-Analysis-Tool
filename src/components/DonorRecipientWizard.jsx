@@ -10,6 +10,7 @@ import {
   validatePhone,
 } from '../utils/auth';
 import { toast } from '../utils/toast';
+import { firstTextError } from '../utils/validation';
 import { generateRegistrationPDF, generateConsentDeclarationPDF } from '../utils/pdfReport';
 import { ORGANS } from '../utils/organs';
 import Pagination, { usePagination } from './Pagination';
@@ -636,6 +637,28 @@ const DonorRecipientWizard = ({ user, onComplete, onCancel, mode = 'new' }) => {
     if (!isDonor && !clinical.organNeeded) {
       toast('Organ needed is required.', 'error'); return false;
     }
+    // Person names: same rule as the account name (PersonName on the server).
+    for (const [value, label] of [
+      [clinical.guardianName, "Guardian's name"],
+      [clinical.emergencyContactName, 'Emergency contact name'],
+      [clinical.nextOfKin, 'Next of kin'],
+      [clinical.treatingDoctor, 'Treating doctor'],
+    ]) {
+      if (value && value.trim()) {
+        const c = validateName(value);
+        if (!c.ok) { toast(`${label}: ${c.error}`, 'error'); return false; }
+      }
+    }
+    // Everything typed in free text must be written in words.
+    const textError = firstTextError([
+      [clinical.address, 'Address', { required: true, max: 500 }],
+      [clinical.emergencyContactRelation, 'Emergency contact relationship', { mode: 'label', max: 50 }],
+      [clinical.diagnosis, 'Diagnosis', { mode: 'label', max: 500 }],
+      [clinical.currentHospital, 'Current hospital', { mode: 'label', max: 191 }],
+      [clinical.medicalHistory, 'Medical history', {}],
+      [clinical.currentMedications, 'Current medications', {}],
+    ]);
+    if (textError) { toast(textError, 'error'); return false; }
     return true;
   };
 

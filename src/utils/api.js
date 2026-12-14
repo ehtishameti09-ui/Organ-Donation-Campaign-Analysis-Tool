@@ -608,6 +608,31 @@ export const verifyRecipientViaAPI = async (recipientId, action, notes = '') => 
   return await response.json();
 };
 
+// Recipients page case editor. Has its own endpoint: the generic profile update
+// accepts none of these fields and used to drop them silently.
+export const updateRecipientCaseViaAPI = async (recipientId, c) => {
+  const response = await fetch(`${API_BASE}/recipients/${recipientId}/case`, {
+    method: 'PATCH',
+    headers: getHeaders(true),
+    body: JSON.stringify({
+      organ_needed: (c.organNeeded || '').toLowerCase(),
+      blood_type: c.bloodType || null,
+      diagnosis: c.diagnosis,
+      age: c.age === '' || c.age == null ? null : Number(c.age),
+      urgency_score: Number(c.urgencyScore),
+      comorbidity: Number(c.comorbidityScore),
+      lab_values: c.labValues || null,
+      clinical_notes: c.clinicalNotes || null,
+    }),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const first = data.errors && Object.values(data.errors)[0]?.[0];
+    throw new Error(first || data.message || 'Failed to update the recipient case');
+  }
+  return data;
+};
+
 export const deleteSelfViaAPI = async (reason) => {
   const response = await fetch(`${API_BASE}/users/delete-self`, {
     method: 'POST',
@@ -1303,6 +1328,40 @@ export const downloadOutcomeCsvViaAPI = async () => {
   URL.revokeObjectURL(url);
 };
 
+// ===== Module 11 — Governance Alerts =====
+
+const governanceBase = `${API_BASE}/governance`;
+
+const governanceRequest = async (path, { method = 'GET', body = null, fallback = 'Request failed' } = {}) => {
+  const r = await fetch(`${governanceBase}${path}`, {
+    method,
+    headers: getHeaders(true),
+    ...(body ? { body: JSON.stringify(body) } : {}),
+  });
+  if (!r.ok) {
+    const e = await r.json().catch(() => ({}));
+    throw new Error(e.errors ? Object.values(e.errors).flat()[0] : (e.message || fallback));
+  }
+  return await r.json();
+};
+
+export const getGovernanceDashboardViaAPI = async () =>
+  governanceRequest('/dashboard', { fallback: 'Failed to load governance alerts' });
+
+export const getGovernanceAlertsViaAPI = async ({ status = 'all', rule = 'all', severity = 'all', page = 1, perPage = 15 } = {}) => {
+  const q = new URLSearchParams({ status, rule, severity, page: String(page), per_page: String(perPage) });
+  return governanceRequest(`/alerts?${q}`, { fallback: 'Failed to load alert history' });
+};
+
+export const acknowledgeGovernanceAlertViaAPI = async (id, note) =>
+  governanceRequest(`/alerts/${id}/acknowledge`, { method: 'POST', body: { note }, fallback: 'Failed to acknowledge alert' });
+
+export const getGovernanceSettingsViaAPI = async () =>
+  governanceRequest('/settings', { fallback: 'Failed to load governance thresholds' });
+
+export const updateGovernanceSettingsViaAPI = async (rules) =>
+  governanceRequest('/settings', { method: 'PUT', body: { rules }, fallback: 'Failed to save governance thresholds' });
+
 // ===== Google OAuth =====
 
 // Whether the server has GOOGLE_CLIENT_ID / SECRET set. The button is disabled
@@ -1345,6 +1404,7 @@ export default {
   createAdminViaAPI,
   verifyDonorViaAPI,
   verifyRecipientViaAPI,
+  updateRecipientCaseViaAPI,
   deleteSelfViaAPI,
   restoreSelfViaAPI,
   restoreSelfPublicViaAPI,
@@ -1402,6 +1462,12 @@ export default {
   getSurgicalResourcesViaAPI,
   updateSurgeryBookingViaAPI,
   updateSurgicalResourceViaAPI,
+  // Module 11 — Governance Alerts
+  acknowledgeGovernanceAlertViaAPI,
+  getGovernanceAlertsViaAPI,
+  getGovernanceDashboardViaAPI,
+  getGovernanceSettingsViaAPI,
+  updateGovernanceSettingsViaAPI,
   // Module 10 — Post-Transplant Outcomes
   downloadOutcomeCsvViaAPI,
   cancelOutcomeAppointmentViaAPI,

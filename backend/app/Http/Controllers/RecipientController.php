@@ -12,6 +12,8 @@ use App\Services\ActivityLogger;
 use Illuminate\Http\Request;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Validation\Rule;
+use App\Rules\MeaningfulText;
+use App\Rules\PersonName;
 
 class RecipientController extends Controller
 {
@@ -51,26 +53,26 @@ class RecipientController extends Controller
             'gender' => ['required', Rule::in(['Male', 'Female', 'Other'])],
             'blood_type' => ['required', Rule::in(['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'])],
             'phone' => ['required', 'string', 'max:30', new \App\Rules\ValidPhone],
-            'address' => ['required', 'string', 'max:500'],
+            'address' => ['required', 'string', 'max:500', MeaningfulText::freeText()],
             'organ_needed' => ['required', 'string'],
-            'diagnosis' => ['nullable', 'string'],
+            'diagnosis' => ['nullable', 'string', 'max:500', MeaningfulText::label()],
             'urgency_score' => ['nullable', 'numeric', 'min:0', 'max:10'],
             'comorbidity' => ['nullable', 'numeric', 'min:0', 'max:10'],
-            'treating_doctor' => ['nullable', 'string', 'max:191'],
-            'current_hospital' => ['nullable', 'string', 'max:191'],
-            'medical_history' => ['nullable', 'string'],
-            'current_medications' => ['nullable', 'string'],
-            'emergency_contact_name' => ['nullable', 'string', 'max:191'],
+            'treating_doctor' => ['nullable', 'string', 'max:191', new PersonName],
+            'current_hospital' => ['nullable', 'string', 'max:191', MeaningfulText::label()],
+            'medical_history' => ['nullable', 'string', MeaningfulText::freeText()],
+            'current_medications' => ['nullable', 'string', MeaningfulText::freeText()],
+            'emergency_contact_name' => ['nullable', 'string', 'max:191', new PersonName],
             'emergency_contact_phone' => ['nullable', 'string', 'max:30', new \App\Rules\ValidPhone],
-            'emergency_contact_relation' => ['nullable', 'string', 'max:50'],
+            'emergency_contact_relation' => ['nullable', 'string', 'max:50', MeaningfulText::label()],
             'preferred_hospital_id' => ['required', 'integer', Rule::exists('users', 'id')->where('role', 'hospital')->where('status', 'approved')],
 
             // Account type: 'personal' (adult patient manages own account) or
             // 'guardian' (a parent/legal guardian manages the account for a child patient).
             'account_type' => ['nullable', Rule::in(['personal', 'guardian'])],
-            'patient_name' => ['required_if:account_type,guardian', 'nullable', 'string', 'max:120'],
-            'guardian_name' => ['required_if:account_type,guardian', 'nullable', 'string', 'max:120'],
-            'guardian_relationship' => ['required_if:account_type,guardian', 'nullable', 'string', 'max:40'],
+            'patient_name' => ['required_if:account_type,guardian', 'nullable', 'string', 'max:120', new PersonName],
+            'guardian_name' => ['required_if:account_type,guardian', 'nullable', 'string', 'max:120', new PersonName],
+            'guardian_relationship' => ['required_if:account_type,guardian', 'nullable', 'string', 'max:40', MeaningfulText::label()],
             'guardian_cnic' => ['required_if:account_type,guardian', 'nullable', 'regex:/^\d{5}-\d{7}-\d$/'],
             'guardian_phone' => ['required_if:account_type,guardian', 'nullable', 'string', 'max:30', new \App\Rules\ValidPhone],
         ], [
@@ -154,6 +156,131 @@ class RecipientController extends Controller
         ]);
     }
 
+    /**
+     * PATCH /api/recipients/{recipient}/case — the Recipients page case editor.
+     *
+     * This used to go through the generic profile update, which accepts none of
+     * these fields, so the editor reported success and saved nothing. Urgency
+     * and comorbidity feed the allocation ranking, so who may edit is the same
+     * as who may review the case, and every change is recorded with old and new
+     * values.
+     */
+    public function updateCase(Request $request, User $recipient): JsonResponse
+    {
+        if ($recipient->role !== 'recipient') return response()->json(['message' => 'Not a recipient.'], 422);
+
+        if ($denied = CaseScope::denyReview($request->user(), $recipient)) {
+            return response()->json(['message' => $denied], 403);
+        }
+
+        $data = $request->validate([
+            'organ_needed'    => ['required', 'string', Rule::in(array_keys(config('governance.cold_ischemia_minutes')))],
+            'blood_type'      => ['nullable', Rule::in(['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'])],
+            'diagnosis'       => ['required', 'string', 'min:3', 'max:500', MeaningfulText::label()],
+            'age'             => ['required', 'integer', 'min:0', 'max:120'],
+            'urgency_score'   => ['required', 'numeric', 'min:1', 'max:10'],
+            'comorbidity'     => ['required', 'numeric', 'min:0', 'max:10'],
+            'lab_values'      => ['nullable', 'string', 'max:1000', MeaningfulText::freeText()],
+            'clinical_notes'  => ['nullable', 'string', 'max:2000', MeaningfulText::freeText()],
+        ], [
+            'organ_needed.in' => 'Please choose an organ from the list.',
+        ], [
+            'urgency_score' => 'urgency score',
+            'comorbidity'   => 'comorbidity score',
+            'lab_values'    => 'lab values',
+            'clinical_notes' => 'clinical notes',
+        ]);
+
+        $recipient->loadMissing(['recipientProfile', 'clinicalProfile']);
+        $profile  = $recipient->recipientProfile ?? $recipient->recipientProfile()->create([]);
+        $clinical = $recipient->clinicalProfile;
+
+        // Allocation computes age from the date of birth. A typed age that
+        // disagrees with it would show one number here and rank on another, so
+        // with a date of birth on file the age follows it.
+        if ($clinical?->dob) {
+            $fromDob = (int) abs(now()->diffInYears($clinical->dob));
+            if ((int) $data['age'] !== $fromDob && (int) $data['age'] !== (int) $clinical->age) {
+                return response()->json([
+                    'message' => "Age is worked out from the date of birth on file ({$clinical->dob->format('j M Y')}), which gives {$fromDob}. Correct the date of birth to change it.",
+                    'errors'  => ['age' => ["Age follows the date of birth on file ({$fromDob})."]],
+                ], 422);
+            }
+            $data['age'] = $fromDob;
+        }
+
+        $new = [
+            'organ_needed'      => strtolower($data['organ_needed']),
+            'blood_type'        => $data['blood_type'] ?? $profile->blood_type,
+            'diagnosis'         => trim($data['diagnosis']),
+            'urgency_score'     => (float) $data['urgency_score'],
+            'comorbidity'       => (float) $data['comorbidity'],
+            'lab_values'        => isset($data['lab_values']) ? trim($data['lab_values']) : null,
+            'clinical_notes'    => isset($data['clinical_notes']) ? trim($data['clinical_notes']) : null,
+            'survival_estimate' => (string) self::survivalEstimate((int) $data['age'], (float) $data['urgency_score'], (float) $data['comorbidity']),
+        ];
+
+        $changes = [];
+        foreach ($new as $field => $value) {
+            $old = $profile->{$field};
+            $same = is_float($value) ? abs((float) $old - $value) < 0.001 : (string) $old === (string) $value;
+            if (!$same) $changes[$field] = ['old' => $old, 'new' => $value];
+        }
+        if ($clinical && (int) $clinical->age !== (int) $data['age']) {
+            $changes['age'] = ['old' => $clinical->age, 'new' => (int) $data['age']];
+        }
+
+        if ($changes) {
+            \Illuminate\Support\Facades\DB::transaction(function () use ($profile, $clinical, $new, $data, $request, $recipient) {
+                $profile->update($new + ['case_updated_at' => now(), 'case_updated_by' => $request->user()->id]);
+                if ($clinical) {
+                    $clinical->update(['age' => (int) $data['age']]);
+                } else {
+                    ClinicalProfile::create(['user_id' => $recipient->id, 'age' => (int) $data['age']]);
+                }
+            });
+
+            // Notes are summarised rather than copied into the audit trail.
+            $summary = collect($changes)->map(function ($c, $field) {
+                $label = str_replace('_', ' ', $field);
+                return in_array($field, ['lab_values', 'clinical_notes', 'diagnosis'], true)
+                    ? "{$label} updated"
+                    : "{$label}: " . ($c['old'] ?? '—') . ' → ' . $c['new'];
+            })->implode('; ');
+
+            ActivityLogger::logActivity('recipient_case_updated', 'Recipient case updated', "{$recipient->name}: {$summary}", [
+                'user_id'  => $recipient->id,
+                'actor_id' => $request->user()->id,
+                'metadata' => ['changes' => collect($changes)->map(fn ($c, $f) => in_array($f, ['lab_values', 'clinical_notes'], true) ? ['changed' => true] : $c)->all()],
+            ]);
+        }
+
+        return response()->json([
+            'message' => $changes ? 'Recipient case updated.' : 'No changes to save.',
+            'changed' => array_keys($changes),
+            'user'    => app(AuthController::class)->userResource($recipient->fresh()->load(['recipientProfile', 'clinicalProfile'])),
+        ]);
+    }
+
+    /**
+     * Rule-based survival estimate, in percent. Same formula as the preview in
+     * the case editor (calculateSurvivalEstimate in src/utils/auth.js).
+     */
+    public static function survivalEstimate(int $age, float $urgency, float $comorbidity): int
+    {
+        $base = 80;
+        $base += match (true) {
+            $age < 18 => 10, $age < 30 => 8, $age < 45 => 5, $age < 60 => 0, $age < 70 => -8, default => -15,
+        };
+        $base += match (true) {
+            $urgency <= 3 => 5, $urgency <= 5 => 0, $urgency <= 7 => -5, $urgency <= 9 => -12, default => -20,
+        };
+        $base += match (true) {
+            $comorbidity <= 2 => 5, $comorbidity <= 4 => 0, $comorbidity <= 6 => -8, $comorbidity <= 8 => -15, default => -22,
+        };
+        return max(10, min(95, $base));
+    }
+
     /** POST /api/recipients/{recipient}/verify (hospital/admin) */
     public function verify(Request $request, User $recipient): JsonResponse
     {
@@ -166,7 +293,7 @@ class RecipientController extends Controller
 
         $data = $request->validate([
             'action' => ['required', Rule::in(['approve', 'reject', 'request_info'])],
-            'notes' => ['nullable', 'string'],
+            'notes' => ['nullable', 'string', MeaningfulText::freeText()],
         ]);
 
         $statusMap = ['approve' => 'approved', 'reject' => 'rejected', 'request_info' => 'info_requested'];

@@ -33,7 +33,7 @@ class DefaultUsersSeeder extends Seeder
         $admin = User::updateOrCreate(
             ['email' => 'dr.ali@odcat.com'],
             [
-                'name' => 'Dr. Ali (Admin)',
+                'name' => 'Dr. Ali Raza',
                 'password' => 'Admin@123',
                 'role' => 'admin',
                 'status' => 'approved',
@@ -47,7 +47,7 @@ class DefaultUsersSeeder extends Seeder
         $hospital = User::updateOrCreate(
             ['email' => 'cmh@odcat.com'],
             [
-                'name' => 'CMH Rawalpindi (Contact)',
+                'name' => 'CMH Rawalpindi',
                 'password' => 'Hospital@123',
                 'role' => 'hospital',
                 'status' => 'approved',
@@ -65,7 +65,7 @@ class DefaultUsersSeeder extends Seeder
                 'registration_number' => 'PMC-2024-001234',
                 'license_number' => 'PHSA-RWP-2024-7890',
                 'hospital_address' => 'Mall Road, Rawalpindi Cantt',
-                'contact_person' => 'CMH Rawalpinski (Contact)',
+                'contact_person' => 'Dr. Asif Mehmood',
                 'approved_at' => Carbon::now(),
                 'approved_by' => $superAdmin->id,
             ]

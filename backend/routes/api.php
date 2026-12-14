@@ -22,6 +22,7 @@ use App\Http\Controllers\CaseApprovalController;
 use App\Http\Controllers\OrganController;
 use App\Http\Controllers\SurgeryController;
 use App\Http\Controllers\OutcomeController;
+use App\Http\Controllers\GovernanceController;
 
 // Public routes (no authentication required)
 Route::post('/register', [AuthController::class, 'register'])->name('register');
@@ -119,6 +120,7 @@ Route::middleware(['auth:sanctum', 'verified.email', 'not.banned', 'audit'])->gr
     Route::get('/recipients', [RecipientController::class, 'index'])->name('recipients.index');
     Route::post('/recipients/complete-registration', [RecipientController::class, 'completeRegistration'])->name('recipients.complete-registration');
     Route::post('/recipients/{recipient}/verify', [RecipientController::class, 'verify'])->name('recipients.verify');
+    Route::patch('/recipients/{recipient}/case', [RecipientController::class, 'updateCase'])->name('recipients.update-case');
 
     // Notifications
     Route::get('/notifications', [NotificationController::class, 'index'])->name('notifications.index');
@@ -203,6 +205,15 @@ Route::middleware(['auth:sanctum', 'verified.email', 'not.banned', 'audit'])->gr
     Route::get('/outcomes/dashboard',                      [OutcomeController::class, 'dashboard'])->name('outcomes.dashboard');
     Route::get('/outcomes/risk-trends',                    [OutcomeController::class, 'riskTrends'])->name('outcomes.risk-trends');
     Route::get('/outcomes/export.csv',                     [OutcomeController::class, 'exportCsv'])->name('outcomes.export');
+
+    // Module 11 — Governance alerts. The controller scopes by hospital: super
+    // admin sees the network and alone changes thresholds; hospital accounts and
+    // linked admins see and acknowledge their own; linked auditors read only.
+    Route::get('/governance/dashboard',                    [GovernanceController::class, 'dashboard'])->name('governance.dashboard');
+    Route::get('/governance/alerts',                       [GovernanceController::class, 'alerts'])->name('governance.alerts');
+    Route::post('/governance/alerts/{id}/acknowledge',     [GovernanceController::class, 'acknowledge'])->whereNumber('id')->name('governance.acknowledge');
+    Route::get('/governance/settings',                     [GovernanceController::class, 'settings'])->name('governance.settings');
+    Route::put('/governance/settings',                     [GovernanceController::class, 'updateSettings'])->name('governance.settings.update');
 
     // Admin-only routes
     Route::middleware(['role:super_admin|admin'])->group(function () {

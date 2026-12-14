@@ -10,6 +10,8 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
+use App\Rules\MeaningfulText;
+use App\Rules\PersonName;
 
 class AdminRequestController extends Controller
 {
@@ -22,9 +24,9 @@ class AdminRequestController extends Controller
         }
 
         $data = $request->validate([
-            'requested_admin_name'  => ['required', 'string', 'max:60'],
+            'requested_admin_name'  => ['required', 'string', 'max:60', new PersonName],
             'requested_admin_email' => ['required', 'email', 'max:120'],
-            'justification'         => ['nullable', 'string', 'max:1000'],
+            'justification'         => ['nullable', 'string', 'max:1000', MeaningfulText::freeText()],
         ]);
 
         // Block duplicate pending requests for same email at this hospital
@@ -92,7 +94,7 @@ class AdminRequestController extends Controller
 
         $data = $request->validate([
             'password' => ['required', new StrongPassword],
-            'review_notes' => ['nullable', 'string', 'max:500'],
+            'review_notes' => ['nullable', 'string', 'max:500', MeaningfulText::freeText()],
         ]);
 
         $req = AdminRequest::findOrFail($id);
@@ -156,7 +158,7 @@ class AdminRequestController extends Controller
         }
 
         $data = $request->validate([
-            'review_notes' => ['required', 'string', 'min:10', 'max:500'],
+            'review_notes' => ['required', 'string', 'min:10', 'max:500', MeaningfulText::freeText()],
         ]);
 
         $req = AdminRequest::findOrFail($id);

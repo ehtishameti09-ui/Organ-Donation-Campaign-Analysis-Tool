@@ -8,6 +8,7 @@ import {
   getUserAppeals, submitAppeal
 } from '../utils/auth';
 import { toast } from '../utils/toast';
+import { firstTextError } from '../utils/validation';
 import { reviewDocumentViaAPI } from '../utils/api';
 import { generateRegistrationPDF } from '../utils/pdfReport';
 import Pagination, { usePagination } from './Pagination';
@@ -227,6 +228,8 @@ const HospitalCasesPanel = ({ hospitalId, hospitalUser }) => {
       toast('Please provide notes/reason for this action.', 'error');
       return;
     }
+    const notesError = firstTextError([[reviewNotes, 'Notes', {}]]);
+    if (notesError) { toast(notesError, 'error'); return; }
     setSubmitting(true);
     try {
       await hospitalReviewCase(selectedCase.id, reviewAction, reviewNotes, hospitalId, selectedCase.role);
@@ -651,6 +654,8 @@ const RejectedWithAppeal = ({ user, onNavigate }) => {
 
   const handleAppealSubmit = async () => {
     if (!appealText.trim()) { toast('Please provide an explanation for your appeal.', 'error'); return; }
+    const appealError = firstTextError([[appealText, 'Appeal explanation', { min: 20 }]]);
+    if (appealError) { toast(appealError, 'error'); return; }
     setSubmittingAppeal(true);
     try {
       await submitAppeal(user.id, appealText, {}, 'case_rejection');

@@ -6,6 +6,7 @@ import {
 } from '../utils/auth';
 import { updateUserViaAPI, changePasswordViaAPI, requestTwoFactorSetupCode, confirmTwoFactorSetup, disableTwoFactor, getMeViaAPI, uploadDocumentsViaAPI } from '../utils/api';
 import { toast } from '../utils/toast';
+import { firstTextError } from '../utils/validation';
 import { ORGANS as ORGANS_LIST } from '../utils/organs';
 import Pagination, { usePagination } from './Pagination';
 import DocumentViewer from './DocumentViewer';
@@ -320,6 +321,11 @@ const AccountSettings = ({ user, onUpdate, initialTab, onNavigate }) => {
         toast('Registration Number and License Number cannot be the same.', 'error');
         return;
       }
+      const hospitalTextError = firstTextError([
+        [hospitalName, 'Hospital name', { mode: 'label', required: true, max: 120 }],
+        [hospitalAddress, 'Hospital address', { required: true, max: 255 }],
+      ]);
+      if (hospitalTextError) { toast(hospitalTextError, 'error'); return; }
       // Normalise to uppercase for the save payload
       profileData.registrationNumber = reg;
       profileData.licenseNumber = lic;
@@ -454,6 +460,10 @@ const AccountSettings = ({ user, onUpdate, initialTab, onNavigate }) => {
   };
 
   const saveDonorPrefs = async () => {
+    if (donorPrefs.nextOfKin && donorPrefs.nextOfKin.trim()) {
+      const kin = validateName(donorPrefs.nextOfKin);
+      if (!kin.ok) { toast(`Next of kin: ${kin.error}`, 'error'); return; }
+    }
     setSaving(true);
     const updates = {
       donationConsent: donorPrefs.donationConsent,
@@ -581,6 +591,8 @@ const AccountSettings = ({ user, onUpdate, initialTab, onNavigate }) => {
     if (deleteConfirm !== 'DELETE') {
       toast('Type DELETE to confirm.', 'error'); return;
     }
+    const deleteError = firstTextError([[deleteReason, 'Reason', { required: true, min: 10 }]]);
+    if (deleteError) { toast(deleteError, 'error'); return; }
     setDeletingAccount(true);
     try {
       await userSelfDeleteAccount(user.id, deleteReason);
@@ -597,6 +609,8 @@ const AccountSettings = ({ user, onUpdate, initialTab, onNavigate }) => {
     if (!appealText.trim()) {
       toast('Please provide an explanation for your appeal.', 'error'); return;
     }
+    const appealError = firstTextError([[appealText, 'Appeal explanation', { min: 20 }]]);
+    if (appealError) { toast(appealError, 'error'); return; }
     setSubmittingAppeal(true);
     try {
       await submitAppeal(user.id, appealText);

@@ -19,6 +19,8 @@ use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Carbon;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
+use App\Rules\MeaningfulText;
+use App\Rules\PersonName;
 
 class AuthController extends Controller
 {
@@ -30,7 +32,7 @@ class AuthController extends Controller
         $requireEmailVerify = (bool) config('auth.require_email_verification');
 
         $data = $request->validate([
-            'name' => ['required', 'string', 'min:2', 'max:60'],
+            'name' => ['required', 'string', 'min:2', 'max:60', new PersonName],
             'email' => ['required', 'email:rfc,strict', 'max:191', 'regex:/^[A-Za-z0-9._%+\-]+@(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,24}$/', Rule::unique('users', 'email')],
             'password' => ['required', 'confirmed', new StrongPassword],
             'password_confirmation' => ['required'],
@@ -41,11 +43,11 @@ class AuthController extends Controller
             'verification_token' => [$requireEmailVerify ? 'required' : 'nullable', 'string', 'size:64'],
 
             // Hospital fields (required only for hospital role)
-            'hospital_name' => ['required_if:role,hospital', 'string', 'min:2', 'max:191'],
+            'hospital_name' => ['required_if:role,hospital', 'string', 'min:2', 'max:191', MeaningfulText::label()],
             'registration_number' => ['required_if:role,hospital', 'string', 'min:5', 'max:50', Rule::unique('hospital_profiles', 'registration_number')],
             'license_number' => ['required_if:role,hospital', 'string', 'min:5', 'max:50', 'different:registration_number', Rule::unique('hospital_profiles', 'license_number')],
-            'hospital_address' => ['nullable', 'string', 'max:500'],
-            'contact_person' => ['nullable', 'string', 'max:191'],
+            'hospital_address' => ['nullable', 'string', 'max:500', MeaningfulText::freeText()],
+            'contact_person' => ['nullable', 'string', 'max:191', new PersonName],
         ]);
 
         // Domain check: reject typos of recognized providers (@ggmail.com…)
@@ -477,6 +479,11 @@ class AuthController extends Controller
                 'diagnosis' => $user->recipientProfile->diagnosis,
                 'urgencyScore' => $user->recipientProfile->urgency_score,
                 'comorbidity' => $user->recipientProfile->comorbidity,
+                // The case editor reads these names; `comorbidity` stays for older callers.
+                'comorbidityScore' => $user->recipientProfile->comorbidity,
+                'labValues' => $user->recipientProfile->lab_values,
+                'clinicalNotes' => $user->recipientProfile->clinical_notes,
+                'lastCaseUpdate' => optional($user->recipientProfile->case_updated_at)->toIso8601String(),
                 'survivalEstimate' => $user->recipientProfile->survival_estimate,
                 'treatingDoctor' => $user->recipientProfile->treating_doctor,
                 'currentHospital' => $user->recipientProfile->current_hospital,
@@ -502,7 +509,11 @@ class AuthController extends Controller
                 'cnic' => $user->clinicalProfile->cnic,
                 'dob' => optional($user->clinicalProfile->dob)->toDateString(),
                 'gender' => $user->clinicalProfile->gender,
-                'age' => $user->clinicalProfile->age,
+                // Worked out from the date of birth when there is one, as the
+                // allocation engine does; the stored age can be missing or stale.
+                'age' => $user->clinicalProfile->dob
+                    ? (int) abs(now()->diffInYears($user->clinicalProfile->dob))
+                    : $user->clinicalProfile->age,
                 'medicalHistory' => $user->clinicalProfile->medical_history,
                 'currentMedications' => $user->clinicalProfile->current_medications,
                 'address' => $user->clinicalProfile->address,

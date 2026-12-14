@@ -6,6 +6,7 @@ import {
 } from '../utils/auth';
 import { generateRegistrationPDF } from '../utils/pdfReport';
 import { toast } from '../utils/toast';
+import { firstTextError } from '../utils/validation';
 import { ORGANS_LOWER as ORGANS } from '../utils/organs';
 import Pagination, { usePagination } from './Pagination';
 import DocumentViewer from './DocumentViewer';
@@ -212,6 +213,8 @@ const DonorManagement = ({ currentUser }) => {
       toast('Please provide rejection reason.', 'error');
       return;
     }
+    const notesError = firstTextError([[verifyNotes, status === 'rejected' ? 'Rejection reason' : 'Notes', {}]]);
+    if (notesError) { toast(notesError, 'error'); return; }
     setVerifying(true);
     try {
       await verifyDonor(selectedDonor.id, status, verifyNotes, currentUser.id);
@@ -262,6 +265,8 @@ const DonorManagement = ({ currentUser }) => {
       toast('Please add review notes for the appeal decision.', 'error');
       return;
     }
+    const appealNotesError = firstTextError([[verifyNotes, 'Review notes', {}]]);
+    if (appealNotesError) { toast(appealNotesError, 'error'); return; }
     setAppealDecision(decision);
     try {
       await reviewAppeal(appeal.id, decision, verifyNotes, currentUser.id);
