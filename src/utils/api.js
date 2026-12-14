@@ -1356,11 +1356,13 @@ export const getGovernanceAlertsViaAPI = async ({ status = 'all', rule = 'all', 
 export const acknowledgeGovernanceAlertViaAPI = async (id, note) =>
   governanceRequest(`/alerts/${id}/acknowledge`, { method: 'POST', body: { note }, fallback: 'Failed to acknowledge alert' });
 
-export const getGovernanceSettingsViaAPI = async () =>
-  governanceRequest('/settings', { fallback: 'Failed to load governance thresholds' });
+// hospitalId: super admin only, to view one hospital's own limits (read-only).
+export const getGovernanceSettingsViaAPI = async (hospitalId = null) =>
+  governanceRequest(hospitalId ? `/settings?hospital_id=${encodeURIComponent(hospitalId)}` : '/settings', { fallback: 'Failed to load governance thresholds' });
 
-export const updateGovernanceSettingsViaAPI = async (rules) =>
-  governanceRequest('/settings', { method: 'PUT', body: { rules }, fallback: 'Failed to save governance thresholds' });
+// Every change needs a written reason; it is kept in the change history.
+export const updateGovernanceSettingsViaAPI = async (rules, reason) =>
+  governanceRequest('/settings', { method: 'PUT', body: { rules, reason }, fallback: 'Failed to save governance thresholds' });
 
 // ===== Google OAuth =====
 

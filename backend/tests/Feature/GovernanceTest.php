@@ -27,9 +27,13 @@ use Tests\TestCase;
  *    sample;
  *  - an alert is raised once, kept as a record, resolved when the condition
  *    clears, and never re-opened by the same evidence;
- *  - thresholds are data an admin changes (super admin only), and every change
- *    is audited and takes effect at once;
- *  - each hospital sees and acknowledges only its own alerts.
+ *  - clinical limits belong to each hospital: only that hospital's account
+ *    changes them, a change affects nobody else, it needs a written reason,
+ *    it stays inside the network's hard limits, the critical rules cannot be
+ *    switched off, and every change is audited and takes effect at once;
+ *  - the security rule (failed sign-ins) is the super admin's alone;
+ *  - each hospital sees and acknowledges only its own clinical alerts; the
+ *    super admin sees them but does not acknowledge them.
  */
 class GovernanceTest extends TestCase
 {
@@ -64,11 +68,17 @@ class GovernanceTest extends TestCase
         return app(GovernanceMonitor::class);
     }
 
-    /** Store a setting the way the settings screen does. */
-    private function set(array $rules): void
+    private const REASON = 'Agreed at the transplant committee meeting this week.';
+
+    /** Store settings the way the settings screen does, as $as (a hospital account, or the super admin). */
+    private function set(User $as, array $rules): void
     {
-        $super = User::where('role', 'super_admin')->first() ?? $this->makeUser('super_admin');
-        $this->actingAs($super, 'sanctum')->putJson('/api/governance/settings', ['rules' => $rules])->assertOk();
+        $this->actingAs($as, 'sanctum')->putJson('/api/governance/settings', ['rules' => $rules, 'reason' => self::REASON])->assertOk();
+    }
+
+    private function super(): User
+    {
+        return User::where('role', 'super_admin')->first() ?? $this->makeUser('super_admin');
     }
 
     /**
@@ -175,8 +185,8 @@ class GovernanceTest extends TestCase
         $this->monitor()->evaluate();
         $this->assertSame(0, GovernanceAlert::count());
 
-        // The admin lowers the minimum: now it is judged.
-        $this->set(['override_rate' => ['min_decisions' => 2]]);
+        // The hospital lowers its minimum: now it is judged.
+        $this->set($h, ['override_rate' => ['min_decisions' => 2]]);
         $this->assertSame(1, GovernanceAlert::where('rule', 'override_rate')->count());
     }
 
@@ -188,7 +198,7 @@ class GovernanceTest extends TestCase
         $this->monitor()->evaluate();
         $alert = GovernanceAlert::firstOrFail();
 
-        $this->set(['override_rate' => ['threshold_pct' => 35]]);
+        $this->set($h, ['override_rate' => ['threshold_pct' => 35]]);
 
         $alert->refresh();
         $this->assertNotNull($alert->resolved_at);
@@ -197,7 +207,7 @@ class GovernanceTest extends TestCase
         $this->assertStringContainsString('back within', $alert->resolved_reason);
 
         // And when it comes back, it is a NEW alert, not the old one reopened.
-        $this->set(['override_rate' => ['threshold_pct' => 20]]);
+        $this->set($h, ['override_rate' => ['threshold_pct' => 20]]);
         $this->assertSame(2, GovernanceAlert::count());
         $this->assertSame(1, GovernanceAlert::active()->count());
     }
@@ -209,10 +219,10 @@ class GovernanceTest extends TestCase
         $this->monitor()->evaluate();
         $this->assertSame(1, GovernanceAlert::active()->count());
 
-        $this->set(['override_rate' => ['enabled' => false]]);
+        $this->set($h, ['override_rate' => ['enabled' => false]]);
 
         $this->assertSame(0, GovernanceAlert::active()->count());
-        $this->assertSame('Rule switched off by an administrator.', GovernanceAlert::first()->resolved_reason);
+        $this->assertSame('Rule switched off by the hospital.', GovernanceAlert::first()->resolved_reason);
     }
 
     // ================================================== survival baseline
@@ -278,6 +288,7 @@ class GovernanceTest extends TestCase
 
     public function test_failed_sign_ins_through_the_real_login_endpoint_raise_a_critical_alert(): void
     {
+        $super = $this->super();
         $h = $this->makeUser('hospital');
         $staff = $this->makeUser('doctor', ['linked_hospital_id' => $h->id]);
 
@@ -290,6 +301,11 @@ class GovernanceTest extends TestCase
         $this->assertSame('critical', $a->severity);
         $this->assertSame($h->id, $a->hospital_id);    // the account's hospital sees it
         $this->assertEquals(5, $a->value);
+
+        // The super admin, who handles attacks, is told; so is the hospital.
+        $notified = Notification::where('type', 'governance_alert')->pluck('user_id')->all();
+        $this->assertContains($super->id, $notified);
+        $this->assertContains($h->id, $notified);
     }
 
     public function test_a_failed_login_burst_is_not_reopened_by_its_own_attempts(): void
@@ -315,7 +331,7 @@ class GovernanceTest extends TestCase
         $this->assertSame(0, GovernanceAlert::active()->count());
 
         // ...and widening the window back over the same attempts does not reopen it.
-        $this->set(['failed_logins' => ['window_minutes' => 120]]);
+        $this->set($this->super(), ['failed_logins' => ['window_minutes' => 120]]);
         $this->assertSame(1, GovernanceAlert::count());
 
         // A genuinely new burst does.
@@ -345,49 +361,168 @@ class GovernanceTest extends TestCase
 
     // ========================================================= settings
 
-    public function test_only_the_super_admin_changes_thresholds(): void
+    public function test_a_hospital_sets_its_own_limits_without_affecting_others(): void
+    {
+        $a = $this->makeUser('hospital');
+        $b = $this->makeUser('hospital');
+        foreach ([$a, $b] as $h) {          // both at 20% overrides, under the default 25%
+            for ($i = 0; $i < 2; $i++) $this->decision($h, override: true);
+            for ($i = 0; $i < 8; $i++) $this->decision($h);
+        }
+        // and both with a case open 6 hours, under the default 24h
+        $this->approvalCase($a, null, 'doctor', hoursAgo: 6);
+        $this->approvalCase($b, null, 'doctor', hoursAgo: 6);
+
+        $this->set($a, ['override_rate' => ['threshold_pct' => 15], 'pending_approvals' => ['max_hours' => 4]]);
+
+        $this->assertSame(15.0, $this->monitor()->settings($a->id)['override_rate']['threshold_pct']);
+        $this->assertSame(25.0, $this->monitor()->settings($b->id)['override_rate']['threshold_pct']);
+
+        // A stricter limit at A raises alerts at A only.
+        $this->assertEqualsCanonicalizing(['override_rate', 'pending_approvals'], GovernanceAlert::where('hospital_id', $a->id)->pluck('rule')->all());
+        $this->assertSame(0, GovernanceAlert::where('hospital_id', $b->id)->count());
+        $this->assertEquals(15, GovernanceAlert::where('hospital_id', $a->id)->where('rule', 'override_rate')->value('threshold'));
+
+        // B reads its own (default) limits, not A's.
+        $this->actingAs($b, 'sanctum')->getJson('/api/governance/settings')
+            ->assertOk()->assertJsonPath('rules.0.params.0.value', 25)->assertJsonPath('rules.0.params.0.customised', false)
+            ->assertJsonPath('rules.0.editable', true);
+    }
+
+    public function test_only_the_hospital_account_changes_its_clinical_limits(): void
     {
         $h = $this->makeUser('hospital');
-        $this->actingAs($h, 'sanctum')
-            ->putJson('/api/governance/settings', ['rules' => ['override_rate' => ['threshold_pct' => 90]]])
-            ->assertStatus(403);
+        $put = ['rules' => ['override_rate' => ['threshold_pct' => 20]], 'reason' => self::REASON];
 
-        // But everyone with access can read the limits they are held to.
-        $this->actingAs($h, 'sanctum')->getJson('/api/governance/settings')
-            ->assertOk()->assertJsonPath('can_configure', false)->assertJsonPath('rules.0.key', 'override_rate');
+        foreach (['admin', 'auditor', 'doctor'] as $role) {
+            $this->actingAs($this->makeUser($role, ['linked_hospital_id' => $h->id]), 'sanctum')
+                ->putJson('/api/governance/settings', $put)->assertStatus(403);
+        }
+        // The super admin runs the website, not a hospital.
+        $this->actingAs($this->super(), 'sanctum')->putJson('/api/governance/settings', $put)
+            ->assertStatus(422)->assertJsonValidationErrors(['rules.override_rate']);
+        $this->assertSame(0, \App\Models\GovernanceSetting::count());
+
+        // Linked staff and auditors read their hospital's limits, read-only.
+        $this->set($h, ['override_rate' => ['threshold_pct' => 20]]);
+        $this->actingAs($this->makeUser('auditor', ['linked_hospital_id' => $h->id]), 'sanctum')->getJson('/api/governance/settings')
+            ->assertOk()->assertJsonPath('can_configure', false)
+            ->assertJsonPath('rules.0.params.0.value', 20)->assertJsonPath('rules.0.editable', false);
+
+        // The super admin can look at any hospital's limits, but only edit the security rule.
+        $res = $this->actingAs($this->super(), 'sanctum')->getJson("/api/governance/settings?hospital_id={$h->id}")->assertOk();
+        $rules = collect($res->json('rules'))->keyBy('key');
+        $this->assertSame(20, $rules['override_rate']['params'][0]['value']);
+        $this->assertTrue($rules['override_rate']['params'][0]['customised']);
+        $this->assertFalse($rules['override_rate']['editable']);
+        $this->assertTrue($rules['failed_logins']['editable']);
+        $this->assertSame($h->id, $res->json('hospitals.0.id'));
+        $this->actingAs($this->super(), 'sanctum')->getJson('/api/governance/settings?hospital_id=999999')->assertStatus(404);
     }
 
-    public function test_settings_are_validated_against_their_bounds(): void
+    public function test_the_super_admin_alone_sets_the_security_rule(): void
     {
-        $super = $this->makeUser('super_admin');
-        $this->actingAs($super, 'sanctum')->putJson('/api/governance/settings', ['rules' => [
-            'override_rate'           => ['threshold_pct' => 150],
-            'pending_approvals'       => ['max_hours' => 2.5],
-            'survival_below_baseline' => ['horizon' => '5y'],
+        $h = $this->makeUser('hospital');
+        $this->actingAs($h, 'sanctum')->putJson('/api/governance/settings', [
+            'rules' => ['failed_logins' => ['attempts' => 3]], 'reason' => self::REASON,
+        ])->assertStatus(422)->assertJsonValidationErrors(['rules.failed_logins']);
+
+        $this->set($this->super(), ['failed_logins' => ['attempts' => 3]]);
+        $this->assertSame(3, $this->monitor()->settings($h->id)['failed_logins']['attempts']);   // one value for every hospital
+    }
+
+    public function test_every_change_needs_a_meaningful_reason(): void
+    {
+        $h = $this->makeUser('hospital');
+        foreach ([null, 'short', '1234567890123', 'aaaaaaaaaaaaaa'] as $reason) {
+            $this->actingAs($h, 'sanctum')->putJson('/api/governance/settings', array_filter([
+                'rules' => ['override_rate' => ['threshold_pct' => 20]], 'reason' => $reason,
+            ], fn ($v) => $v !== null))->assertStatus(422)->assertJsonValidationErrors(['reason']);
+        }
+        $this->assertSame(0, \App\Models\GovernanceSetting::count());
+    }
+
+    public function test_hospitals_can_tighten_freely_but_only_loosen_to_the_hard_limits(): void
+    {
+        $h = $this->makeUser('hospital');
+        $this->actingAs($h, 'sanctum')->putJson('/api/governance/settings', ['reason' => self::REASON, 'rules' => [
+            'override_rate'           => ['threshold_pct' => 60],    // max 50
+            'survival_below_baseline' => ['margin_pp' => 25, 'horizon' => '5y'],
+            'pending_approvals'       => ['max_hours' => 100],       // max 72
+            'age_deviation'           => ['max_years' => 2.5, 'min_decisions' => 51],
             'nonsense'                => ['x' => 1],
         ]])->assertStatus(422)->assertJsonValidationErrors([
-            'rules.override_rate.threshold_pct', 'rules.pending_approvals.max_hours',
-            'rules.survival_below_baseline.horizon', 'rules.nonsense',
+            'rules.override_rate.threshold_pct', 'rules.survival_below_baseline.margin_pp',
+            'rules.survival_below_baseline.horizon', 'rules.pending_approvals.max_hours',
+            'rules.age_deviation.min_decisions', 'rules.nonsense',
         ]);
-
         // Nothing was half-applied.
-        $this->assertSame(25.0, $this->monitor()->settings()['override_rate']['threshold_pct']);
+        $this->assertSame(25.0, $this->monitor()->settings($h->id)['override_rate']['threshold_pct']);
+
+        // Stricter than the default is always fine, and so is loosening up to the limit.
+        $this->set($h, ['override_rate' => ['threshold_pct' => 50], 'survival_below_baseline' => ['margin_pp' => 2], 'pending_approvals' => ['max_hours' => 1]]);
+        $this->assertSame(2.0, $this->monitor()->settings($h->id)['survival_below_baseline']['margin_pp']);
     }
 
-    public function test_every_threshold_change_is_audited(): void
+    public function test_critical_rules_cannot_be_switched_off(): void
     {
-        $super = $this->makeUser('super_admin');
-        $this->actingAs($super, 'sanctum')->putJson('/api/governance/settings', ['rules' => [
+        $h = $this->makeUser('hospital');
+        $this->actingAs($h, 'sanctum')->putJson('/api/governance/settings', ['reason' => self::REASON, 'rules' => [
+            'survival_below_baseline' => ['enabled' => false],
+            'pending_approvals'       => ['enabled' => false],
+        ]])->assertStatus(422)->assertJsonValidationErrors(['rules.survival_below_baseline.enabled', 'rules.pending_approvals.enabled']);
+
+        $this->actingAs($this->super(), 'sanctum')->putJson('/api/governance/settings', ['reason' => self::REASON, 'rules' => [
+            'failed_logins' => ['enabled' => false],
+        ]])->assertStatus(422)->assertJsonValidationErrors(['rules.failed_logins.enabled']);
+
+        // Even a row written behind the API's back does not switch them off.
+        \App\Models\GovernanceSetting::create(['hospital_id' => $h->id, 'key' => 'survival_below_baseline.enabled', 'value' => '0']);
+        $this->assertTrue($this->monitor()->settings($h->id)['survival_below_baseline']['enabled']);
+
+        // The optional ones can be.
+        $this->set($h, ['age_deviation' => ['enabled' => false]]);
+        $this->assertFalse($this->monitor()->settings($h->id)['age_deviation']['enabled']);
+    }
+
+    public function test_a_hospital_switching_a_rule_off_does_not_switch_it_off_elsewhere(): void
+    {
+        $a = $this->makeUser('hospital');
+        $b = $this->makeUser('hospital');
+        for ($i = 0; $i < 5; $i++) { $this->decision($a, override: true); $this->decision($b, override: true); }
+
+        $this->set($a, ['override_rate' => ['enabled' => false]]);
+
+        $this->assertSame(0, GovernanceAlert::active()->where('hospital_id', $a->id)->count());
+        $this->assertSame(1, GovernanceAlert::active()->where('hospital_id', $b->id)->count());
+
+        // The super admin can see that it was switched off somewhere.
+        $rules = collect($this->actingAs($this->super(), 'sanctum')->getJson('/api/governance/settings')->json('rules'))->keyBy('key');
+        $this->assertSame(1, $rules['override_rate']['switched_off_count']);
+    }
+
+    public function test_every_threshold_change_is_audited_with_its_reason(): void
+    {
+        $a = $this->makeUser('hospital');
+        $b = $this->makeUser('hospital');
+        $this->actingAs($a, 'sanctum')->putJson('/api/governance/settings', ['reason' => self::REASON, 'rules' => [
             'override_rate' => ['threshold_pct' => 30, 'window_days' => 90],   // window unchanged
         ]])->assertOk()->assertJsonPath('changed', 1);
 
         $log = Activity::where('type', 'governance_setting_changed')->sole();
-        $this->assertSame($super->id, $log->actor_id);
+        $this->assertSame($a->id, $log->actor_id);
+        $this->assertSame($a->id, $log->scope_hospital_id);
         $this->assertEquals(25, $log->metadata['old']);
         $this->assertEquals(30, $log->metadata['new']);
+        $this->assertSame(self::REASON, $log->metadata['reason']);
 
-        $this->actingAs($super, 'sanctum')->getJson('/api/governance/settings')
-            ->assertJsonPath('history.0.changed_by', $super->name);
+        $this->actingAs($a, 'sanctum')->getJson('/api/governance/settings')
+            ->assertJsonPath('history.0.changed_by', $a->name)
+            ->assertJsonPath('history.0.reason', self::REASON);
+        $this->actingAs($this->super(), 'sanctum')->getJson("/api/governance/settings?hospital_id={$a->id}")
+            ->assertJsonCount(1, 'history');
+        // Another hospital does not see A's changes.
+        $this->actingAs($b, 'sanctum')->getJson('/api/governance/settings')->assertJsonCount(0, 'history');
     }
 
     // ===================================================== access + ack
@@ -440,7 +575,7 @@ class GovernanceTest extends TestCase
             ->assertJsonPath('data.acknowledged_by', $linkedAdmin->name);
 
         // The first acknowledgement is never overwritten.
-        $this->actingAs($this->makeUser('super_admin'), 'sanctum')
+        $this->actingAs($h, 'sanctum')
             ->postJson("/api/governance/alerts/{$alert->id}/acknowledge", ['note' => 'A second opinion on the same alert.'])
             ->assertStatus(409);
 
@@ -468,21 +603,47 @@ class GovernanceTest extends TestCase
         $this->assertNull($alert->fresh()->acknowledged_at);
     }
 
+    public function test_clinical_alerts_are_the_hospitals_and_security_alerts_the_super_admins(): void
+    {
+        $super = $this->super();
+        $h = $this->makeUser('hospital');
+        $admin = $this->makeUser('admin', ['linked_hospital_id' => $h->id]);
+        for ($i = 0; $i < 5; $i++) $this->decision($h, override: true);
+        for ($i = 0; $i < 5; $i++) $this->failedLogin($admin);
+        $this->monitor()->evaluate();
+        $clinical = GovernanceAlert::where('rule', 'override_rate')->firstOrFail();
+        $security = GovernanceAlert::where('rule', 'failed_logins')->firstOrFail();
+        $note = ['note' => 'Looked into this and it is fine.'];
+
+        // Each side sees the other's alert, but cannot acknowledge it.
+        $this->actingAs($super, 'sanctum')->getJson('/api/governance/dashboard')->assertOk()->assertJsonCount(2, 'attention');
+        $res = collect($this->actingAs($h, 'sanctum')->getJson('/api/governance/dashboard')->json('attention'))->keyBy('rule');
+        $this->assertTrue($res['override_rate']['can_acknowledge']);
+        $this->assertFalse($res['failed_logins']['can_acknowledge']);
+
+        $this->actingAs($super, 'sanctum')->postJson("/api/governance/alerts/{$clinical->id}/acknowledge", $note)->assertStatus(403);
+        $this->actingAs($h, 'sanctum')->postJson("/api/governance/alerts/{$security->id}/acknowledge", $note)->assertStatus(403);
+        $this->actingAs($admin, 'sanctum')->postJson("/api/governance/alerts/{$security->id}/acknowledge", $note)->assertStatus(403);
+
+        $this->actingAs($super, 'sanctum')->postJson("/api/governance/alerts/{$security->id}/acknowledge", $note)->assertOk();
+        $this->actingAs($h, 'sanctum')->postJson("/api/governance/alerts/{$clinical->id}/acknowledge", $note)->assertOk();
+    }
+
     public function test_history_filters_by_status(): void
     {
         $h = $this->makeUser('hospital');
         for ($i = 0; $i < 5; $i++) $this->decision($h, override: true);
         $this->monitor()->evaluate();
-        $this->set(['override_rate' => ['enabled' => false]]);
+        $this->set($h, ['override_rate' => ['enabled' => false]]);
 
-        $super = User::where('role', 'super_admin')->first();
+        $super = $this->super();
         $this->actingAs($super, 'sanctum')->getJson('/api/governance/alerts?status=cleared')->assertJsonCount(1, 'data');
         $this->actingAs($super, 'sanctum')->getJson('/api/governance/alerts?status=open')->assertJsonCount(0, 'data');
     }
 
     // ===================================================== notification
 
-    public function test_a_new_alert_notifies_super_admin_and_the_hospital_once(): void
+    public function test_a_new_clinical_alert_notifies_the_hospital_once(): void
     {
         $super = $this->makeUser('super_admin');
         $h = $this->makeUser('hospital');
@@ -494,7 +655,9 @@ class GovernanceTest extends TestCase
         $this->monitor()->evaluate();
 
         $notified = Notification::where('type', 'governance_alert')->pluck('user_id')->sort()->values()->all();
-        $this->assertSame(collect([$super->id, $h->id, $admin->id])->sort()->values()->all(), $notified);
+        // The hospital acts on it; the super admin is not the one to act, so is not paged.
+        $this->assertSame(collect([$h->id, $admin->id])->sort()->values()->all(), $notified);
+        $this->assertFalse(Notification::where('user_id', $super->id)->exists());
         $this->assertTrue((bool) Notification::where('type', 'governance_alert')->first()->is_persistent);
         $this->assertFalse(Notification::where('user_id', $other->id)->exists());
     }

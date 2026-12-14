@@ -665,7 +665,7 @@ function App() {
       governance: {
         title: 'Governance Alerts',
         sub: currentUser.role === 'super_admin'
-          ? 'Network-wide oversight alerts with adjustable thresholds'
+          ? 'Network-wide oversight alerts; each hospital sets its own clinical limits'
           : 'Oversight alerts for your hospital, kept on record until acknowledged',
       },
       organs:     { title: 'Organ Lifecycle & Cold Chain', sub: 'Live cold ischemia monitoring, utilization analytics, and per-organ timelines' },
