@@ -1,38 +1,20 @@
 import { useEffect, useRef, useState } from 'react';
 import { Chart, registerables } from 'chart.js';
 import {
-  getRecentActivities, getRecentActivitiesForUser, getApprovedHospitals,
+  getRecentActivities,
   getAllUsers, getDonors, getRecipients, getVerificationMetrics, getChartData,
   getDashboardSummary,
   getHospitalAssignedCases, hospitalReviewCase,
-  getUserAppeals, submitAppeal
 } from '../utils/auth';
 import { toast } from '../utils/toast';
 import { firstTextError } from '../utils/validation';
 import { reviewDocumentViaAPI } from '../utils/api';
-import { generateRegistrationPDF } from '../utils/pdfReport';
 import Pagination, { usePagination } from './Pagination';
 import DocumentViewer from './DocumentViewer';
+import { DonorDashboard, RecipientDashboard } from './MyCaseDashboard';
+import { PatientUpdatesPanel } from './PatientUpdates';
 
 Chart.register(...registerables);
-
-// Document checklists - correct document keys per wizard
-const DONOR_DOC_CHECKLIST = [
-  { key: 'cnic_front', label: 'CNIC — Front Side', required: true },
-  { key: 'cnic_back', label: 'CNIC — Back Side', required: true },
-  { key: 'medicalCertificate', label: 'Medical Fitness Certificate', required: false },
-  { key: 'bloodTypeReport', label: 'Blood Type Lab Report', required: false },
-  { key: 'consentWitness', label: 'Witness Signed Consent', required: false },
-];
-
-const RECIPIENT_DOC_CHECKLIST = [
-  { key: 'cnic_front', label: 'CNIC — Front Side', required: true },
-  { key: 'cnic_back', label: 'CNIC — Back Side', required: true },
-  { key: 'medicalReport', label: 'Medical Diagnosis Report', required: false },
-  { key: 'labReports', label: 'Recent Lab Reports', required: false },
-  { key: 'doctorReferral', label: 'Doctor Referral Letter', required: false },
-  { key: 'insuranceProof', label: 'Insurance/Treatment Coverage', required: false },
-];
 
 // ============================================================
 // STAT CARD
@@ -628,175 +610,14 @@ const HospitalCasesPanel = ({ hospitalId, hospitalUser }) => {
 };
 
 // ============================================================
-// REJECTED WITH APPEAL — for rejected donor/recipient
-// ============================================================
-const RejectedWithAppeal = ({ user, onNavigate }) => {
-  const [showAppealForm, setShowAppealForm] = useState(false);
-  const [appealText, setAppealText] = useState('');
-  const [submittingAppeal, setSubmittingAppeal] = useState(false);
-  const [existingAppeals, setExistingAppeals] = useState([]);
-
-  useEffect(() => {
-    getUserAppeals(user.id).then(a => setExistingAppeals(a)).catch(() => {});
-  }, [user.id]);
-
-  // This card only renders for a rejected donor/recipient case.
-  const isHospitalRejection = true;
-  const actionOf = (a) => a.original_action || a.originalAction;
-  const caseAppeals = existingAppeals.filter(a => actionOf(a) === 'case_rejection');
-  const pendingCaseAppeal = caseAppeals.find(a => a.status === 'pending');
-  const deniedCaseAppeal = caseAppeals.find(a => a.status === 'denied');
-  const pendingBanAppeal = null;
-
-  const reviewDate = user.hospitalReviewDate ? new Date(user.hospitalReviewDate) : new Date();
-  const deadline = new Date(reviewDate.getTime() + 7 * 24 * 60 * 60 * 1000);
-  const daysRemaining = Math.max(0, Math.ceil((deadline.getTime() - Date.now()) / (1000 * 60 * 60 * 24)));
-
-  const handleAppealSubmit = async () => {
-    if (!appealText.trim()) { toast('Please provide an explanation for your appeal.', 'error'); return; }
-    const appealError = firstTextError([[appealText, 'Appeal explanation', { min: 20 }]]);
-    if (appealError) { toast(appealError, 'error'); return; }
-    setSubmittingAppeal(true);
-    try {
-      await submitAppeal(user.id, appealText, {}, 'case_rejection');
-      toast('Appeal submitted. A different administrator will review your case.', 'success');
-      setShowAppealForm(false);
-      setAppealText('');
-      const updated = await getUserAppeals(user.id);
-      setExistingAppeals(updated);
-    } catch (err) {
-      toast(err.message || 'Appeal submission failed.', 'error');
-    } finally {
-      setSubmittingAppeal(false);
-    }
-  };
-
-  return (
-    <div style={{ marginBottom: '20px' }}>
-      <div className="card" style={{ padding: '24px', background: 'linear-gradient(135deg, #fef2f2 0%, #fde8e8 100%)', border: '2px solid #fca5a5' }}>
-        <div style={{ display: 'flex', alignItems: 'flex-start', gap: '16px' }}>
-          <div style={{ width: '56px', height: '56px', background: '#dc2626', borderRadius: '14px', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '28px', flexShrink: 0 }}>❌</div>
-          <div style={{ flex: 1 }}>
-            <h3 style={{ margin: 0, color: '#991b1b', fontSize: '17px' }}>Registration Rejected</h3>
-            <p style={{ margin: '4px 0 12px', fontSize: '13px', color: '#7f1d1d', lineHeight: '1.6' }}>
-              {user.hospitalReviewNotes || 'Your registration was not approved by the hospital.'}
-            </p>
-
-            {/* Countdown */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '14px', padding: '10px 14px', background: '#fff', borderRadius: '8px', border: '1px solid #fca5a5' }}>
-              <span style={{ fontSize: '18px' }}>⏰</span>
-              <div style={{ flex: 1 }}>
-                <div style={{ fontSize: '12px', fontWeight: '600', color: daysRemaining > 0 ? '#dc2626' : '#6b7280' }}>
-                  {daysRemaining > 0 ? `${daysRemaining} days remaining to appeal` : 'Appeal deadline has passed'}
-                </div>
-                <div style={{ fontSize: '11px', color: '#9ca3af' }}>You can appeal within 7 days of rejection</div>
-              </div>
-            </div>
-
-            {deniedCaseAppeal ? (
-              <div style={{ padding: '12px 16px', background: 'var(--danger-light)', borderRadius: '8px', fontSize: '13px', color: 'var(--danger)', fontWeight: '600' }}>
-                Your appeal has been reviewed and rejected. No further appeals are possible for this case.
-              </div>
-            ) : pendingCaseAppeal ? (
-              <div style={{ padding: '12px 16px', background: 'var(--warning-light)', borderRadius: '8px', fontSize: '13px', color: 'var(--warning)', fontWeight: '600' }}>
-                Your appeal is being reviewed by another administrator. You will be notified of the outcome.
-              </div>
-            ) : daysRemaining > 0 ? (
-              <div style={{ display: 'flex', gap: '10px' }}>
-                <button className="btn" style={{ background: '#dc2626', color: '#fff', border: 'none' }}
-                  onClick={() => setShowAppealForm(true)}>
-                  Appeal Decision
-                </button>
-                <button className="btn btn-outline" onClick={() => onNavigate && onNavigate('complete-registration')}>
-                  Resubmit with New Documents
-                </button>
-              </div>
-            ) : null}
-          </div>
-        </div>
-      </div>
-
-      {/* Appeal Form Modal */}
-      {showAppealForm && (
-        <div className="modal-overlay show" onClick={() => setShowAppealForm(false)}>
-          <div className="modal" style={{ width: '520px', maxWidth: '95vw', padding: '28px', overflowY: 'auto' }}
-            onClick={e => e.stopPropagation()}>
-            <h3 style={{ fontSize: '18px', fontWeight: '700', marginBottom: '4px' }}>Appeal Rejection</h3>
-            <p style={{ fontSize: '13px', color: 'var(--text3)', marginBottom: '16px' }}>
-              {isHospitalRejection
-                ? 'Your appeal will be reviewed by a different administrator (not the one who rejected your case) for reconsideration.'
-                : 'Your appeal will be sent to 3 independent administrators for review. A majority vote (2 approvals) is required to restore your account.'}
-            </p>
-
-            <div style={{ padding: '12px', background: 'var(--danger-light)', borderRadius: 'var(--radius)', marginBottom: '16px', fontSize: '12px' }}>
-              <strong style={{ color: 'var(--danger)' }}>Original Reason:</strong>{' '}
-              <span style={{ color: 'var(--text1)' }}>{user.hospitalReviewNotes || 'Not specified'}</span>
-            </div>
-
-            <div className="form-group">
-              <label className="form-label">Explain why this decision should be reversed *</label>
-              <textarea className="form-input" rows={5} value={appealText} onChange={e => setAppealText(e.target.value)}
-                placeholder="Provide your explanation, any corrections, or new evidence that supports your case..." />
-            </div>
-
-            <div style={{ background: 'var(--primary-light)', borderRadius: 'var(--radius)', padding: '10px 14px', marginBottom: '16px', fontSize: '12px', color: 'var(--primary)' }}>
-              You can also upload new documents by clicking "Resubmit with New Documents" on the dashboard.
-            </div>
-
-            <div style={{ display: 'flex', gap: '10px' }}>
-              <button className="btn btn-primary" style={{ flex: 1, background: '#dc2626' }} onClick={handleAppealSubmit} disabled={submittingAppeal}>
-                {submittingAppeal ? 'Submitting...' : 'Submit Appeal'}
-              </button>
-              <button className="btn btn-ghost" onClick={() => setShowAppealForm(false)}>Cancel</button>
-            </div>
-          </div>
-        </div>
-      )}
-    </div>
-  );
-};
-
-// ============================================================
-// CRITICAL FIELDS — read-only system generated scores
-// ============================================================
-const CriticalFieldsPanel = ({ user }) => {
-  if (user.role !== 'recipient') return null;
-  return (
-    <div className="card" style={{ marginBottom: '20px' }}>
-      <div className="card-header">
-        <div className="card-title" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <span style={{ fontSize: '16px' }}>🔒</span> System Generated Scores
-        </div>
-        <div className="card-sub">Calculated by the system from your clinical data — read only</div>
-      </div>
-      <div className="grid3">
-        {[
-          { label: 'Urgency Score', value: user.urgencyScore || user.urgency || '—', color: parseFloat(user.urgencyScore || user.urgency) >= 7 ? 'var(--danger)' : 'var(--warning)' },
-          { label: 'Comorbidity Score', value: user.comorbidity || '—', color: 'var(--primary)' },
-          { label: 'Survival Estimate', value: user.survivalEstimate || '—', color: 'var(--accent)' },
-        ].map((f, i) => (
-          <div key={i} style={{ padding: '16px', background: 'var(--surface2)', borderRadius: 'var(--radius)', border: '1px dashed var(--border2)', textAlign: 'center' }}>
-            <div style={{ fontSize: '10px', color: 'var(--text3)', fontWeight: '700', textTransform: 'uppercase', letterSpacing: '.5px', marginBottom: '8px' }}>{f.label}</div>
-            <input type="text" value={f.value} disabled readOnly
-              style={{ width: '100%', border: 'none', background: 'transparent', fontSize: '24px', fontWeight: '700', color: f.color, textAlign: 'center', padding: 0, cursor: 'not-allowed' }} />
-            <div style={{ fontSize: '10px', color: 'var(--text3)', marginTop: '4px' }}>System Generated</div>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-};
-
-// ============================================================
 // MAIN DASHBOARD
 // ============================================================
-const Dashboard = ({ user, onNavigate }) => {
+const Dashboard = ({ user, onNavigate, onUserUpdated }) => {
   const trendsChartRef = useRef(null);
   const organsChartRef = useRef(null);
   const trendsChartInstance = useRef(null);
   const organsChartInstance = useRef(null);
   const [activities, setActivities] = useState([]);
-  const [approvedHospitals, setApprovedHospitals] = useState([]);
   const [metrics, setMetrics] = useState({});
   const [allUsers, setAllUsers] = useState([]);
   const [donors, setDonors] = useState([]);
@@ -805,6 +626,8 @@ const Dashboard = ({ user, onNavigate }) => {
   const showCharts = user.role === 'admin' || user.role === 'super_admin' || (user.role === 'hospital' && user.status === 'approved');
 
   useEffect(() => {
+    // Donors and recipients see their own case (MyCaseDashboard), not site-wide figures.
+    if (user.role === 'donor' || user.role === 'recipient') return undefined;
     let cancelled = false;
 
     const loadData = async ({ withCharts } = { withCharts: true }) => {
@@ -816,7 +639,6 @@ const Dashboard = ({ user, onNavigate }) => {
         if (cancelled) return;
 
         setActivities(summary.recent_activities || []);
-        setApprovedHospitals(summary.approved_hospitals || []);
         setAllUsers(summary.recent_users || []);
         setDonors([]);
         setRecipients([]);
@@ -1121,6 +943,7 @@ const Dashboard = ({ user, onNavigate }) => {
 
     return (
       <div>
+        {user.role === 'admin' && user.linkedHospitalId && <PatientUpdatesPanel user={user} />}
         <div className={gridClass} style={{ marginBottom: '20px' }}>
           {/* Total Users card with role breakdown chips below the value */}
           <div className="stat-card">
@@ -1304,6 +1127,7 @@ const Dashboard = ({ user, onNavigate }) => {
 
         {/* PENDING CASES SECTION */}
         <HospitalCasesPanel hospitalId={user.id} hospitalUser={user} />
+        <PatientUpdatesPanel user={user} />
         <div className="grid4" style={{ marginBottom: '20px' }}>
           <StatCard value={trustScore + '%'} label="Compliance Score" color="blue" change={trustStatus.label} direction="up"
             icon={<><circle cx="12" cy="12" r="9"/><path d="M9 12l2 2 4-4"/></>} />
@@ -1359,199 +1183,9 @@ const Dashboard = ({ user, onNavigate }) => {
     );
   }
 
-  // ---- DONOR Dashboard ----
+  // ---- DONOR / RECIPIENT: their own case ----
   if (user.role === 'donor') {
-    const verStatus = user.verificationStatus || user.status || 'registered';
-    const preferredHospitals = approvedHospitals.slice(0, 4);
-    const needsRegistration = !user.registrationComplete && user.status === 'registered';
-    const needsResubmit = user.status === 'info_requested';
-    const isUnderReview = user.status === 'submitted';
-    const isApproved = user.status === 'approved';
-    const isRejected = user.status === 'rejected';
-
-    return (
-      <div>
-        {/* Complete Registration CTA */}
-        {needsRegistration && (
-          <div className="card" style={{ marginBottom: '20px', padding: '24px', background: 'linear-gradient(135deg, #fff5f5 0%, #ffe8e8 100%)', border: '2px solid #fbd5d5' }}>
-            <div style={{ display: 'flex', alignItems: 'flex-start', gap: '16px' }}>
-              <div style={{ width: '56px', height: '56px', background: '#dc2626', borderRadius: '14px', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '28px', flexShrink: 0 }}>❤️</div>
-              <div style={{ flex: 1 }}>
-                <h3 style={{ margin: 0, color: '#991b1b', fontSize: '17px' }}>Complete Your Donor Registration</h3>
-                <p style={{ margin: '4px 0 14px', fontSize: '13px', color: '#7f1d1d', lineHeight: '1.6' }}>
-                  Your basic account is ready! To become an active organ donor, please complete your registration:
-                  read &amp; sign the official Pakistan consent form, fill in your medical details, upload required
-                  documents, and submit to your preferred hospital for review.
-                </p>
-                <button className="btn btn-primary" onClick={() => onNavigate && onNavigate('complete-registration')} style={{ background: '#dc2626', borderColor: '#dc2626' }}>
-                  ▶ Start Registration Wizard
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* Resubmit alert */}
-        {needsResubmit && (
-          <div className="card" style={{ marginBottom: '20px', padding: '24px', background: 'linear-gradient(135deg, #fff7ed 0%, #ffedd5 100%)', border: '2px solid #fed7aa' }}>
-            <div style={{ display: 'flex', alignItems: 'flex-start', gap: '16px' }}>
-              <div style={{ width: '56px', height: '56px', background: '#ea580c', borderRadius: '14px', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '28px', flexShrink: 0 }}>📋</div>
-              <div style={{ flex: 1 }}>
-                <h3 style={{ margin: 0, color: '#9a3412', fontSize: '17px' }}>Hospital Requested Additional Information</h3>
-                <p style={{ margin: '4px 0 8px', fontSize: '13px', color: '#7c2d12', lineHeight: '1.6' }}>
-                  The hospital reviewing your case needs additional information from you.
-                </p>
-                {user.hospitalReviewNotes && (
-                  <div style={{ background: '#fff', padding: '10px 14px', borderRadius: '8px', borderLeft: '3px solid #ea580c', fontSize: '12px', color: '#7c2d12', marginBottom: '12px' }}>
-                    <strong>Note from hospital:</strong> {user.hospitalReviewNotes}
-                  </div>
-                )}
-                <button className="btn btn-primary" onClick={() => onNavigate && onNavigate('complete-registration')} style={{ background: '#ea580c', borderColor: '#ea580c' }}>
-                  📤 Resubmit Information
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* Under review banner */}
-        {isUnderReview && (
-          <div className="alert alert-info" style={{ marginBottom: '20px' }}>
-            <span className="alert-icon">⏳</span>
-            <div className="alert-content">
-              <h4>Submitted &amp; Under Review</h4>
-              <p>Your registration has been submitted to {user.preferredHospitalName || 'the selected hospital'} and is currently being reviewed. You will be notified of any updates.</p>
-            </div>
-          </div>
-        )}
-
-        {/* Approved banner */}
-        {isApproved && (
-          <div className="alert alert-success" style={{ marginBottom: '20px' }}>
-            <span className="alert-icon">✅</span>
-            <div className="alert-content">
-              <h4>Registration Approved!</h4>
-              <p>Your donor registration has been approved by {user.preferredHospitalName || 'the hospital'}. You are now an active organ donor.</p>
-            </div>
-          </div>
-        )}
-
-        {/* Rejected banner with Appeal */}
-        {isRejected && <RejectedWithAppeal user={user} onNavigate={onNavigate} />}
-
-        {!needsRegistration && !needsResubmit && !isUnderReview && !isApproved && !isRejected && (
-          <div className="alert alert-success" style={{ marginBottom: '20px' }}>
-            <span className="alert-icon">❤️</span>
-            <div className="alert-content">
-              <h4>Welcome back, {user.name}!</h4>
-              <p>Thank you for being a registered donor. Your generosity can save lives.</p>
-            </div>
-          </div>
-        )}
-
-        <div className="grid4" style={{ marginBottom: '20px' }}>
-          <StatCard value={verStatus === 'approved' ? 'Active' : verStatus === 'under_review' ? 'Under Review' : 'Pending'} label="Verification Status"
-            color={verStatus === 'approved' ? 'green' : verStatus === 'under_review' ? 'blue' : 'amber'}
-            change={verStatus === 'approved' ? '✓ Verified' : 'Awaiting verification'} direction="up"
-            icon={<><circle cx="12" cy="12" r="10"/><path d="M8 12l2 2 4-4"/></>} />
-          <StatCard value={(user.uploadedDocuments || []).length} label="Documents Uploaded" color="blue"
-            change="uploaded files" direction="up"
-            icon={<><path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><polyline points="13 2 13 9 20 9"/></>} />
-          <StatCard value={user.bloodType || '—'} label="Blood Type" color="red"
-            change="Your blood group" direction="neutral"
-            icon={<path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/>} />
-          <StatCard value={user.consentSigned ? 'Signed' : 'Pending'} label="Consent Form" color={user.consentSigned ? 'green' : 'amber'}
-            change={user.consentSigned ? 'Consent on file' : 'Signature required'} direction="neutral"
-            icon={<><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></>} />
-        </div>
-
-        {/* Verification Progress */}
-        <div className="card" style={{ marginBottom: '20px' }}>
-          <div className="card-header">
-            <div>
-              <div className="card-title">Your Verification Progress</div>
-              <div className="card-sub">Steps to become a verified active donor</div>
-            </div>
-            {(isUnderReview || isApproved) && (
-              <button
-                className="btn btn-ghost"
-                onClick={() => generateRegistrationPDF(user)}
-                style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', padding: '6px 12px', flexShrink: 0 }}
-              >
-                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-                Download Report
-              </button>
-            )}
-          </div>
-          <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: '20px 0' }}>
-            {['Registered', 'Submitted', 'Under Review', 'Approved', 'Active Donor'].map((step, i, arr) => {
-              const stepStatuses = { pending: 1, submitted: 2, under_review: 3, approved: 4 };
-              const currentStep = stepStatuses[verStatus] || 1;
-              const isDone = i < currentStep;
-              const isCurrent = i === currentStep - 1;
-              return (
-                <div key={step} style={{ display: 'flex', alignItems: 'flex-start', flex: i < arr.length - 1 ? 1 : 'none' }}>
-                  <div style={{ textAlign: 'center', minWidth: '72px' }}>
-                    <div style={{ width: '36px', height: '36px', borderRadius: '50%', background: isDone ? '#0eb07a' : isCurrent ? '#1a5c9e' : 'var(--border)', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 6px', color: isDone || isCurrent ? '#fff' : 'var(--text3)', fontSize: '13px', fontWeight: '700' }}>
-                      {isDone ? '✓' : i + 1}
-                    </div>
-                    <div style={{ fontSize: '10px', fontWeight: '600', color: isCurrent ? 'var(--primary)' : isDone ? 'var(--accent)' : 'var(--text3)', lineHeight: '1.3' }}>{step}</div>
-                  </div>
-                  {i < arr.length - 1 && (
-                    <div style={{ flex: 1, height: '2px', background: isDone ? '#0eb07a' : 'var(--border)', marginTop: '18px', borderRadius: '2px' }}></div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Preferred Hospitals */}
-        {preferredHospitals.length > 0 && (
-          <div className="card" style={{ marginBottom: '20px' }}>
-            <div className="card-header">
-              <div className="card-title">Preferred Hospitals</div>
-              <div className="card-sub">Organ Donation Campaign Analysis Tool-verified hospitals in our network</div>
-            </div>
-            <div className="grid2">
-              {preferredHospitals.map(h => (
-                <div key={h.id} style={{ display: 'flex', alignItems: 'center', gap: '12px', padding: '12px', border: '1px solid var(--border)', borderRadius: 'var(--radius)', background: 'var(--surface)' }}>
-                  <div style={{ width: '40px', height: '40px', background: 'var(--primary-light)', borderRadius: '10px', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '20px', flexShrink: 0 }}>🏥</div>
-                  <div>
-                    <div style={{ fontSize: '13px', fontWeight: '600', color: 'var(--text1)' }}>{h.hospitalName}</div>
-                    <div style={{ fontSize: '11px', color: 'var(--text3)' }}>{h.hospitalAddress || 'Organ Donation Campaign Analysis Tool Certified'}</div>
-                    <span className="badge badge-green" style={{ fontSize: '10px', marginTop: '4px' }}>Verified</span>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {/* Document Checklist */}
-        <div className="card">
-          <div className="card-header">
-            <div className="card-title">Document Checklist</div>
-            <div className="card-sub">Required documentation status</div>
-          </div>
-          {DONOR_DOC_CHECKLIST.map(req => {
-            const hasDoc = (user.uploadedDocuments || []).some(d => d.documentType === req.key);
-            const statusColor = hasDoc ? 'var(--accent)' : req.required ? 'var(--danger)' : 'var(--text3)';
-            const statusLabel = hasDoc ? 'Uploaded' : req.required ? 'Missing (Required)' : 'Not uploaded (Optional)';
-            return (
-              <div key={req.key} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '12px 0', borderBottom: '1px solid var(--border)' }}>
-                <span style={{ fontSize: '13px' }}>
-                  {req.required ? '* ' : ''}{req.label}
-                </span>
-                <span style={{ fontSize: '12px', fontWeight: '600', color: statusColor }}>
-                  {hasDoc ? '✓ ' : '✗ '}{statusLabel}
-                </span>
-              </div>
-            );
-          })}
-        </div>
-      </div>
-    );
+    return <DonorDashboard user={user} onNavigate={onNavigate} onUserUpdated={onUserUpdated} />;
   }
 
   // ---- DOCTOR / DATA_ENTRY / AUDITOR — generic welcome dashboard ----
@@ -1588,6 +1222,8 @@ const Dashboard = ({ user, onNavigate }) => {
           ))}
         </div>
 
+        {(user.role === 'doctor' || user.role === 'auditor') && user.linkedHospitalId && <PatientUpdatesPanel user={user} />}
+
         <div className="card" style={{ textAlign: 'center', padding: '40px' }}>
           <div style={{ fontSize: '48px', marginBottom: '12px' }}>{roleIcons[user.role]}</div>
           <h3 style={{ fontSize: '18px', fontWeight: '700', marginBottom: '8px' }}>Go to Your Workspace</h3>
@@ -1602,199 +1238,8 @@ const Dashboard = ({ user, onNavigate }) => {
     );
   }
 
-  // ---- RECIPIENT Dashboard ----
   if (user.role === 'recipient') {
-    const cs = user.caseStatus || 'registered';
-    const caseSteps = ['registered', 'verified', 'eligible', 'active'];
-    const csIdx = caseSteps.indexOf(cs);
-    const preferredHospitals = approvedHospitals.slice(0, 4);
-    const days = user.daysOnWaitlist || Math.round((new Date() - new Date(user.registrationDate)) / (1000 * 60 * 60 * 24));
-
-    const needsRegistration = !user.registrationComplete && user.status === 'registered';
-    const needsResubmit = user.status === 'info_requested';
-    const isUnderReview = user.status === 'submitted';
-    const isApproved = user.status === 'approved';
-    const isRejected = user.status === 'rejected';
-
-    return (
-      <div>
-        {/* Complete Registration CTA */}
-        {needsRegistration && (
-          <div className="card" style={{ marginBottom: '20px', padding: '24px', background: 'linear-gradient(135deg, #eff6ff 0%, #dbeafe 100%)', border: '2px solid #93c5fd' }}>
-            <div style={{ display: 'flex', alignItems: 'flex-start', gap: '16px' }}>
-              <div style={{ width: '56px', height: '56px', background: '#1e40af', borderRadius: '14px', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '28px', flexShrink: 0 }}>🏥</div>
-              <div style={{ flex: 1 }}>
-                <h3 style={{ margin: 0, color: '#1e3a8a', fontSize: '17px' }}>Complete Your Recipient Registration</h3>
-                <p style={{ margin: '4px 0 14px', fontSize: '13px', color: '#1e40af', lineHeight: '1.6' }}>
-                  Your basic account is ready! To register your case for transplant matching, please complete:
-                  read &amp; sign the Pakistan consent form, fill in your medical/clinical details, upload required
-                  documents, and submit to a hospital for review.
-                </p>
-                <button className="btn btn-primary" onClick={() => onNavigate && onNavigate('complete-registration')}>
-                  ▶ Start Registration Wizard
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {needsResubmit && (
-          <div className="card" style={{ marginBottom: '20px', padding: '24px', background: 'linear-gradient(135deg, #fff7ed 0%, #ffedd5 100%)', border: '2px solid #fed7aa' }}>
-            <div style={{ display: 'flex', alignItems: 'flex-start', gap: '16px' }}>
-              <div style={{ width: '56px', height: '56px', background: '#ea580c', borderRadius: '14px', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '28px', flexShrink: 0 }}>📋</div>
-              <div style={{ flex: 1 }}>
-                <h3 style={{ margin: 0, color: '#9a3412', fontSize: '17px' }}>Hospital Requested Additional Information</h3>
-                <p style={{ margin: '4px 0 8px', fontSize: '13px', color: '#7c2d12', lineHeight: '1.6' }}>
-                  The hospital reviewing your case needs additional information from you.
-                </p>
-                {user.hospitalReviewNotes && (
-                  <div style={{ background: '#fff', padding: '10px 14px', borderRadius: '8px', borderLeft: '3px solid #ea580c', fontSize: '12px', color: '#7c2d12', marginBottom: '12px' }}>
-                    <strong>Note from hospital:</strong> {user.hospitalReviewNotes}
-                  </div>
-                )}
-                <button className="btn btn-primary" onClick={() => onNavigate && onNavigate('complete-registration')} style={{ background: '#ea580c', borderColor: '#ea580c' }}>
-                  📤 Resubmit Information
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {isUnderReview && (
-          <div className="alert alert-info" style={{ marginBottom: '20px' }}>
-            <span className="alert-icon">⏳</span>
-            <div className="alert-content">
-              <h4>Submitted &amp; Under Review</h4>
-              <p>Your registration has been submitted to {user.preferredHospitalName || 'the selected hospital'} and is currently being reviewed.</p>
-            </div>
-          </div>
-        )}
-
-        {isApproved && (
-          <div className="alert alert-success" style={{ marginBottom: '20px' }}>
-            <span className="alert-icon">✅</span>
-            <div className="alert-content">
-              <h4>Registration Approved!</h4>
-              <p>Your recipient case has been approved by {user.preferredHospitalName || 'the hospital'}. You are now on the active waiting list.</p>
-            </div>
-          </div>
-        )}
-
-        {isRejected && <RejectedWithAppeal user={user} onNavigate={onNavigate} />}
-
-        {!needsRegistration && !needsResubmit && !isUnderReview && !isApproved && !isRejected && (
-          <div className="alert alert-info" style={{ marginBottom: '20px' }}>
-            <span className="alert-icon">🏥</span>
-            <div className="alert-content">
-              <h4>Welcome, {user.name}</h4>
-              <p>Your recipient case is being managed by the Organ Donation Campaign Analysis Tool team. We'll notify you of any updates.</p>
-            </div>
-          </div>
-        )}
-
-        <div className="grid4" style={{ marginBottom: '20px' }}>
-          <StatCard value={cs.charAt(0).toUpperCase() + cs.slice(1)} label="Case Status"
-            color={cs === 'active' ? 'green' : cs === 'eligible' ? 'amber' : 'blue'} change={`Step ${csIdx + 1} of 4`} direction="up"
-            icon={<><circle cx="12" cy="12" r="10"/><path d="M8 12l2 2 4-4"/></>} />
-          <StatCard value={`${days}d`} label="Days on Waitlist" color="amber"
-            change={`Organ: ${user.organNeeded || '—'}`} direction="neutral"
-            icon={<><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></>} />
-          <StatCard value={user.urgencyScore || '—'} label="Urgency Score" color={parseFloat(user.urgencyScore) >= 7 ? 'red' : 'blue'}
-            change={parseFloat(user.urgencyScore) >= 7 ? 'Critical' : 'Moderate'} direction="up"
-            icon={<><polygon points="7.86 2 16.14 2 22 7.86 22 16.14 16.14 22 7.86 22 2 16.14 2 7.86 7.86 2"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></>} />
-          <StatCard value={user.survivalEstimate || '—'} label="Survival Estimate" color="green"
-            change="Rule-based calculation" direction="up"
-            icon={<><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></>} />
-        </div>
-
-        {/* Case Status Bar */}
-        <div className="card" style={{ marginBottom: '20px' }}>
-          <div className="card-header">
-            <div>
-              <div className="card-title">Case Progress</div>
-              <div className="card-sub">Your recipient case journey</div>
-            </div>
-            {(isUnderReview || isApproved) && (
-              <button
-                className="btn btn-ghost"
-                onClick={() => generateRegistrationPDF(user)}
-                style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', padding: '6px 12px', flexShrink: 0 }}
-              >
-                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-                Download Report
-              </button>
-            )}
-          </div>
-          <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: '20px 0' }}>
-            {caseSteps.map((step, i, arr) => {
-              const colors = { registered: '#8494a8', verified: '#1a5c9e', eligible: '#e8900a', active: '#0eb07a' };
-              const isDone = i <= csIdx;
-              const isCurrent = i === csIdx;
-              return (
-                <div key={step} style={{ display: 'flex', alignItems: 'flex-start', flex: i < arr.length - 1 ? 1 : 'none' }}>
-                  <div style={{ textAlign: 'center', minWidth: '72px' }}>
-                    <div style={{ width: '36px', height: '36px', borderRadius: '50%', background: isDone ? colors[step] : 'var(--border)', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 6px', color: isDone ? '#fff' : 'var(--text3)', fontSize: '13px', fontWeight: '700', border: isCurrent ? `3px solid ${colors[step]}` : 'none' }}>
-                      {isDone && !isCurrent ? '✓' : i + 1}
-                    </div>
-                    <div style={{ fontSize: '10px', fontWeight: '600', color: isCurrent ? colors[step] : isDone ? colors[step] : 'var(--text3)', textTransform: 'capitalize' }}>{step}</div>
-                  </div>
-                  {i < arr.length - 1 && (
-                    <div style={{ flex: 1, height: '2px', background: isDone && i < csIdx ? colors[step] : 'var(--border)', marginTop: '18px', borderRadius: '2px' }}></div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Preferred Hospitals */}
-        {preferredHospitals.length > 0 && (
-          <div className="card" style={{ marginBottom: '20px' }}>
-            <div className="card-header">
-              <div className="card-title">Preferred Hospitals</div>
-              <div className="card-sub">Verified transplant centers in our network</div>
-            </div>
-            <div className="grid2">
-              {preferredHospitals.map(h => (
-                <div key={h.id} style={{ display: 'flex', alignItems: 'center', gap: '12px', padding: '12px', border: '1px solid var(--border)', borderRadius: 'var(--radius)' }}>
-                  <div style={{ width: '40px', height: '40px', background: 'var(--accent-light)', borderRadius: '10px', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '20px', flexShrink: 0 }}>🏥</div>
-                  <div>
-                    <div style={{ fontSize: '13px', fontWeight: '600' }}>{h.hospitalName}</div>
-                    <div style={{ fontSize: '11px', color: 'var(--text3)' }}>{h.hospitalAddress || 'Organ Donation Campaign Analysis Tool Certified'}</div>
-                    <span className="badge badge-green" style={{ fontSize: '10px', marginTop: '4px' }}>Verified</span>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {/* Critical Read-Only Scores */}
-        <CriticalFieldsPanel user={user} />
-
-        {/* Diagnosis Info */}
-        {(user.diagnosis || user.organNeeded) && (
-          <div className="card">
-            <div className="card-header">
-              <div className="card-title">Medical Information</div>
-            </div>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
-              {[
-                { label: 'Diagnosis', val: user.diagnosis || '—' },
-                { label: 'Organ Needed', val: user.organNeeded ? user.organNeeded.charAt(0).toUpperCase() + user.organNeeded.slice(1) : '—' },
-                { label: 'Blood Type', val: user.bloodType || '—' },
-                { label: 'Lab Values', val: user.labValues || '—' },
-              ].map((f, i) => (
-                <div key={i} style={{ background: 'var(--surface2)', padding: '12px 14px', borderRadius: 'var(--radius)' }}>
-                  <div style={{ fontSize: '11px', color: 'var(--text3)', marginBottom: '4px', textTransform: 'uppercase', fontWeight: '700', letterSpacing: '.3px' }}>{f.label}</div>
-                  <div style={{ fontSize: '13px', fontWeight: '600' }}>{f.val}</div>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-      </div>
-    );
+    return <RecipientDashboard user={user} onNavigate={onNavigate} onUserUpdated={onUserUpdated} />;
   }
 
   return null;

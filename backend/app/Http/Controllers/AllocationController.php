@@ -11,6 +11,7 @@ use App\Models\DonorProfile;
 use App\Models\HospitalProfile;
 use App\Models\RecipientProfile;
 use App\Models\User;
+use App\Services\PatientAvailability;
 use App\Services\AllocationService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -274,6 +275,7 @@ class AllocationController extends Controller
         $donors = User::where('role', 'donor')
             ->where('status', 'approved')
             ->where('preferred_hospital_id', $hospitalId)
+            ->whereDoesntHave('donorProfile', fn ($q) => $q->whereNotNull('withdrawn_at'))
             ->with('donorProfile:id,user_id,blood_type,pledged_organs')
             ->select('id', 'name', 'email')
             ->limit(200)
@@ -462,7 +464,9 @@ class AllocationController extends Controller
         $baseDonorQ = User::where('role', 'donor')
             ->where('status', 'approved')
             ->where('preferred_hospital_id', $hospitalId)
-            ->whereNotIn('id', $settledDonorIds);
+            ->whereNotIn('id', $settledDonorIds)
+            // A donor who withdrew is never offered for matching.
+            ->whereDoesntHave('donorProfile', fn ($q) => $q->whereNotNull('withdrawn_at'));
 
         $totalDonors = (clone $baseDonorQ)->count();
 
@@ -614,7 +618,11 @@ class AllocationController extends Controller
             ->with(['recipientProfile', 'clinicalProfile:id,user_id,dob,gender'])
             ->get();
 
-        return $recipients->map(function ($u) use ($donorHospitalId, $donorLat, $donorLng, $hospitalLookup) {
+        // What patients have reported about being away, unwell or in hospital.
+        // Shown to staff beside the ranking; it does not change the score.
+        $availability = PatientAvailability::forPatients($recipients->pluck('id')->all());
+
+        return $recipients->map(function ($u) use ($donorHospitalId, $donorLat, $donorLng, $hospitalLookup, $availability) {
             $rp  = $u->recipientProfile;
             $cp  = $u->clinicalProfile;
             $dob = $cp?->dob;
@@ -648,6 +656,7 @@ class AllocationController extends Controller
                 'hospital_city'       => $recHospital?->city ?? '—',
                 'distance_km'         => $distanceKm,
                 'is_cross_hospital'   => !$sameHospital,
+                'availability_flags'  => $availability[$u->id]['flags'] ?? [],
             ];
         })->toArray();
     }

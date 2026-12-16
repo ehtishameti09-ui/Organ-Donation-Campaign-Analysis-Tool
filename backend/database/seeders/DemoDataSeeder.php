@@ -246,7 +246,9 @@ class DemoDataSeeder extends Seeder
             AdminRequest::create([
                 'hospital_id'           => $hospital->id,
                 'requested_admin_name'  => ['Nadeem Akhtar', 'Saira Batool', 'Junaid Aslam', 'Maria Shah', 'Owais Siddiqui'][$i % 5],
-                'requested_admin_email' => "admin.request.h{$hospital->id}@odcat.test",
+                'requested_admin_email' => "admin.request.h{$hospital->id}@odcat.com",
+                'requested_admin_designation' => ['Transplant Coordinator', 'Deputy Medical Director', 'Nursing Manager', 'Head of Nephrology', 'Hospital Administrator'][$i % 5],
+                'requested_admin_phone' => '0300-' . str_pad((string) (1200000 + $hospital->id), 7, '0', STR_PAD_LEFT),
                 'justification'         => 'Our transplant coordination volume has grown and we need a dedicated administrator to manage donor and recipient case review.',
                 'status'                => $status,
                 'reviewed_by'           => $status === 'pending' ? null : optional($superAdmin)->id,

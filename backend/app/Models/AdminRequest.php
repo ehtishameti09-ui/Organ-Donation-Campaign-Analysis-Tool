@@ -12,6 +12,7 @@ class AdminRequest extends Model
 
     protected $fillable = [
         'hospital_id', 'requested_admin_name', 'requested_admin_email',
+        'requested_admin_designation', 'requested_admin_phone',
         'justification', 'status', 'reviewed_by', 'reviewed_at',
         'review_notes', 'created_admin_id',
     ];

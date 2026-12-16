@@ -9,6 +9,7 @@ import { firstTextError } from '../utils/validation';
 import { ORGANS_LOWER as ORGANS } from '../utils/organs';
 import Pagination, { usePagination } from './Pagination';
 import DocumentViewer from './DocumentViewer';
+import { AvailabilityFlags, PatientUpdatesPanel, ReadinessSummary } from './PatientUpdates';
 
 // Document Lightbox Modal
 const DocumentLightboxModal = ({ doc, onClose }) => {
@@ -86,7 +87,9 @@ const RecipientManagement = ({ currentUser }) => {
   useEffect(() => {
     const refresh = () => { loadRecipients(); loadAppeals(); };
     refresh();
-    const intervalId = setInterval(refresh, 20000);
+    // The full list can be thousands of patients: refresh every minute, and
+    // not at all while the browser tab is hidden (focus refreshes it).
+    const intervalId = setInterval(() => { if (!document.hidden) refresh(); }, 60000);
     const onFocus = () => refresh();
     window.addEventListener('focus', onFocus);
     return () => {
@@ -136,6 +139,7 @@ const RecipientManagement = ({ currentUser }) => {
       else if (activeTab === 'approved') matchTab = vs === 'approved';
       else if (activeTab === 'rejected') matchTab = vs === 'rejected';
       else if (activeTab === 'appeal')   matchTab = !!appealByRecipient[r.id];
+      else if (activeTab === 'updates')  matchTab = (r.availability?.unseen || 0) > 0;
 
       return matchSearch && matchOrgan && matchStatus && matchUrgency && matchTab;
     })
@@ -326,6 +330,7 @@ const RecipientManagement = ({ currentUser }) => {
           { key: 'approved', label: `Approved (${recipients.filter(r => r.verificationStatus === 'approved').length})` },
           { key: 'rejected', label: `Rejected (${recipients.filter(r => r.verificationStatus === 'rejected').length})` },
           { key: 'appeal',   label: `Under Appeal (${recipients.filter(r => !!appealByRecipient[r.id]).length})` },
+          { key: 'updates',  label: `New Updates (${recipients.filter(r => (r.availability?.unseen || 0) > 0).length})` },
         ].map(t => (
           <button key={t.key} onClick={() => setActiveTab(t.key)}
             style={{
@@ -378,6 +383,7 @@ const RecipientManagement = ({ currentUser }) => {
                           <div>
                             <div style={{ fontWeight: '600', fontSize: '13px' }}>{r.name}</div>
                             <div style={{ fontSize: '11px', color: 'var(--text3)' }}>{r.email}</div>
+                            <AvailabilityFlags flags={r.availability?.flags} unseen={r.availability?.unseen} />
                           </div>
                         </div>
                       </td>
@@ -493,6 +499,22 @@ const RecipientManagement = ({ currentUser }) => {
                   })}
                 </div>
               </div>
+
+              {/* What the patient has told the hospital */}
+              {(() => {
+                const live = recipients.find(r => r.id === selectedRecipient.id) || selectedRecipient;
+                return (
+                  <div style={{ marginBottom: '24px', border: '1px solid var(--border)', borderRadius: 'var(--radius-lg)', padding: '16px' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginBottom: '12px' }}>
+                      <div style={{ fontSize: '12px', fontWeight: '700', color: 'var(--text3)', textTransform: 'uppercase', letterSpacing: '.5px' }}>Availability &amp; Readiness</div>
+                      <AvailabilityFlags flags={live.availability?.flags} unseen={live.availability?.unseen} style={{ marginTop: 0 }} />
+                    </div>
+                    <ReadinessSummary recipient={live} />
+                    <div style={{ fontSize: '12px', fontWeight: '700', color: 'var(--text2)', margin: '16px 0 2px' }}>Updates from the patient</div>
+                    <PatientUpdatesPanel user={currentUser} patientId={selectedRecipient.id} embedded onChanged={loadRecipients} />
+                  </div>
+                );
+              })()}
 
               {/* Clinical Fields */}
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginBottom: '16px' }}>

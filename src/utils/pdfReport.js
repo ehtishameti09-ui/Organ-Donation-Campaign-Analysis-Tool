@@ -798,3 +798,77 @@ export const generateConsentDeclarationPDF = ({ userType, name, cnic }) => {
   win.document.write(html);
   win.document.close();
 };
+
+/**
+ * Wallet-sized donor card (85.6 × 54 mm, front and back), opened ready to
+ * print or save as PDF. It records a decision; it is not a legal consent form.
+ */
+export const generateDonorCardPDF = (user) => {
+  const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const title = (s) => String(s || '').replace(/\b\w/g, (c) => c.toUpperCase());
+  const organs = (Array.isArray(user.pledgedOrgans) ? user.pledgedOrgans : []).map(title);
+  const type = { deceased: 'After my death', living: 'As a living donor', both: 'Living, and after my death' }[user.donationType] || '—';
+  const donorId = user.uniqueId || `DON-${String(user.id || 0).padStart(4, '0')}`;
+  const registeredOn = user.submissionDate || user.registrationDate;
+  const since = registeredOn ? new Date(registeredOn).toLocaleDateString('en-PK', { year: 'numeric', month: 'long' }) : '—';
+
+  const html = `<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"/><title>Organ donor card</title>
+<style>
+  @page { size: A4; margin: 18mm; }
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  body { font-family: system-ui, 'Segoe UI', Arial, sans-serif; color: #131921; background: #f0f2f6; padding: 32px; }
+  .sheet { display: flex; flex-wrap: wrap; gap: 24px; justify-content: center; }
+  .card { width: 85.6mm; height: 54mm; border-radius: 3.2mm; padding: 4mm 4.5mm; position: relative; overflow: hidden; }
+  .front { background: linear-gradient(135deg, #0f3f70, #1a5c9e); color: #fff; }
+  .back { background: #fff; border: 0.3mm solid #c8cfd9; font-size: 7.5pt; }
+  .brand { font-size: 6.5pt; letter-spacing: .6pt; text-transform: uppercase; opacity: .85; }
+  .role { font-size: 13pt; font-weight: 700; margin-top: 1.5mm; }
+  .name { font-size: 11pt; font-weight: 600; margin-top: 5mm; }
+  .row { display: flex; gap: 6mm; margin-top: 2.5mm; }
+  .k { font-size: 5.8pt; text-transform: uppercase; letter-spacing: .4pt; opacity: .8; }
+  .v { font-size: 8.5pt; font-weight: 600; }
+  .blood { position: absolute; right: 4.5mm; top: 4mm; width: 12mm; height: 12mm; border-radius: 50%; background: #fff; color: #d63e3e; font-weight: 800; font-size: 10pt; display: flex; align-items: center; justify-content: center; }
+  .back h4 { font-size: 7pt; text-transform: uppercase; letter-spacing: .4pt; color: #1a5c9e; margin-bottom: 1mm; }
+  .back p { margin-bottom: 1.6mm; line-height: 1.3; }
+  .note { position: absolute; left: 4.5mm; right: 4.5mm; bottom: 3mm; font-size: 5.8pt; color: #48566b; border-top: 0.2mm solid #e2e6ed; padding-top: 1.2mm; }
+  .hint { text-align: center; margin-top: 24px; font-size: 13px; color: #48566b; }
+  .print { display: block; margin: 16px auto 0; padding: 10px 22px; border: 0; border-radius: 8px; background: #1a5c9e; color: #fff; font-size: 14px; cursor: pointer; }
+  @media print { body { background: #fff; padding: 0; } .hint, .print { display: none; } }
+</style></head>
+<body>
+  <div class="sheet">
+    <div class="card front">
+      <div class="brand">ODCAT · Organ Donor Register</div>
+      <div class="role">Organ Donor</div>
+      <div class="blood">${esc(user.bloodType || '?')}</div>
+      <div class="name">${esc(user.name)}</div>
+      <div class="row">
+        <div><div class="k">Donor ID</div><div class="v">${esc(donorId)}</div></div>
+        <div><div class="k">Registered</div><div class="v">${esc(since)}</div></div>
+      </div>
+    </div>
+    <div class="card back">
+      <h4>I want to donate</h4>
+      <p>${esc(organs.join(', ') || '—')}<br/>${esc(type)}</p>
+      <h4>Please contact</h4>
+      <p>${user.nextOfKin
+        ? `${esc(user.nextOfKin)}${user.nextOfKinRelationship ? ` (${esc(user.nextOfKinRelationship.toLowerCase())})` : ''}${user.nextOfKinPhone ? `<br/>${esc(user.nextOfKinPhone)}` : ''}`
+        : 'My family'}</p>
+      <h4>My registration is held by</h4>
+      <p>${esc(user.preferredHospitalName || 'the ODCAT donor register')}</p>
+      <div class="note">This card records my wishes${user.familyInformed ? ', and my family knows them' : ''}. Please respect them.</div>
+    </div>
+  </div>
+  <p class="hint">Print this page, cut out both sides and keep the card in your wallet. You can change or withdraw your decision at any time from your account.</p>
+  <button class="print" onclick="window.print()">Print or save as PDF</button>
+</body></html>`;
+
+  const win = window.open('', '_blank', 'width=760,height=620');
+  if (!win) {
+    alert('Popup blocked. Please allow popups for this site to open your donor card.');
+    return;
+  }
+  win.document.write(html);
+  win.document.close();
+};

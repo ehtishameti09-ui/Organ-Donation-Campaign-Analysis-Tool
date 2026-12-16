@@ -6,7 +6,7 @@ import {
   rejectAdminRequestViaAPI,
   cancelAdminRequestViaAPI,
 } from '../utils/api';
-import { validateEmail, validateName, getAllUsers, banUser, softDeleteUser, unbanUser, restoreUser, BAN_CATEGORIES, capitalizeName } from '../utils/auth';
+import { validateEmail, validateName, validatePhone, getAllUsers, banUser, softDeleteUser, unbanUser, restoreUser, BAN_CATEGORIES, capitalizeName } from '../utils/auth';
 import { useEmailField, EmailFieldError } from './EmailField';
 import { toast } from '../utils/toast';
 import { firstTextError } from '../utils/validation';
@@ -47,10 +47,10 @@ const AdminRequests = ({ currentUser }) => {
         background: 'linear-gradient(135deg, #1a5c9e 0%, #2871be 100%)',
         color: 'white', padding: '16px 20px', borderRadius: 'var(--radius)', marginBottom: '20px',
       }}>
-        <div style={{ fontSize: '16px', fontWeight: '700' }}>👥 Admin Management</div>
+        <div style={{ fontSize: '16px', fontWeight: '700' }}>👥 {isSuperAdmin ? 'Admin Requests' : 'Admin Management'}</div>
         <div style={{ fontSize: '12px', opacity: 0.9, marginTop: '3px' }}>
           {isHospital && 'Request new admin accounts and manage your existing admins (suspend, ban, delete, restore).'}
-          {isSuperAdmin && 'Review hospital-submitted admin requests. Hospital-linked admins can only be created from these requests.'}
+          {isSuperAdmin && "Decide on hospitals' requests for admin accounts. The hospital manages its admins after approval."}
         </div>
       </div>
 
@@ -449,29 +449,37 @@ const HospitalManagedAdmins = ({ currentUser, embedded = false }) => {
 // ============================================================
 // HOSPITAL: Submit form
 // ============================================================
+const EMPTY_REQUEST = { requested_admin_name: '', requested_admin_email: '', requested_admin_designation: '', requested_admin_phone: '', justification: '' };
+
 const HospitalRequestForm = ({ onSubmitted }) => {
   const [open, setOpen] = useState(false);
-  const [data, setData] = useState({ requested_admin_name: '', requested_admin_email: '', justification: '' });
+  const [data, setData] = useState(EMPTY_REQUEST);
   const adminEmailCheck = useEmailField(data.requested_admin_email);
   const [busy, setBusy] = useState(false);
+  const set = (k, v) => setData((d) => ({ ...d, [k]: v }));
 
   const handleSubmit = async () => {
     const nameCheck = validateName(data.requested_admin_name);
     if (!nameCheck.ok) { toast(nameCheck.error, 'error'); return; }
     const emailCheck = validateEmail(data.requested_admin_email);
     if (!emailCheck.ok) { toast(emailCheck.error, 'error'); return; }
-    if (data.justification && data.justification.trim().length < 20) {
-      toast('Justification should be at least 20 characters or left blank.', 'warning');
-      return;
+    if (!data.requested_admin_designation.trim()) { toast("Please give the person's job title at the hospital.", 'error'); return; }
+    const phoneCheck = validatePhone(data.requested_admin_phone);
+    if (!phoneCheck.ok) { toast(phoneCheck.error, 'error'); return; }
+    if (data.justification.trim().length < 20) {
+      toast('Please explain why the hospital needs this admin in at least 20 characters.', 'error'); return;
     }
-    const textError = firstTextError([[data.justification, 'Justification', { max: 1000 }]]);
+    const textError = firstTextError([
+      [data.requested_admin_designation, 'Job title', { mode: 'label', required: true, max: 80 }],
+      [data.justification, 'Reason', { max: 1000 }],
+    ]);
     if (textError) { toast(textError, 'error'); return; }
 
     setBusy(true);
     try {
       await submitAdminRequestViaAPI(data);
-      toast('Admin request submitted. Super admin will review.', 'success');
-      setData({ requested_admin_name: '', requested_admin_email: '', justification: '' });
+      toast('Request sent. The super admin will review it.', 'success');
+      setData(EMPTY_REQUEST);
       setOpen(false);
       onSubmitted();
     } catch (e) {
@@ -483,10 +491,10 @@ const HospitalRequestForm = ({ onSubmitted }) => {
 
   return (
     <div className="card" style={{ marginBottom: '16px' }}>
-      <div className="card-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+      <div className="card-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
         <div>
           <div className="card-title">Request a New Admin Account</div>
-          <div className="card-sub">Provide the proposed admin's name and email — super admin will create the account on approval.</div>
+          <div className="card-sub">The super admin reviews each request and creates the account if approved.</div>
         </div>
         <button className="btn btn-primary btn-sm" onClick={() => setOpen(!open)}>
           {open ? '✕ Cancel' : '+ New Request'}
@@ -494,32 +502,44 @@ const HospitalRequestForm = ({ onSubmitted }) => {
       </div>
       {open && (
         <div style={{ marginTop: '12px' }}>
-          <div className="grid2" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+          <div className="grid2" style={{ gap: '12px' }}>
             <div>
-              <label className="form-label">Admin Full Name *</label>
-              <input className="form-input" placeholder="Dr Sara Malik"
+              <label className="form-label" htmlFor="ar-name">Full name *</label>
+              <input id="ar-name" className="form-input" placeholder="Dr Sara Malik" maxLength={60}
                 value={data.requested_admin_name}
-                onChange={e => setData({ ...data, requested_admin_name: capitalizeName(e.target.value) })} />
+                onChange={e => set('requested_admin_name', capitalizeName(e.target.value))} />
             </div>
             <div>
-              <label className="form-label">Admin Email *</label>
-              <input className="form-input" type="email" placeholder="sara.malik@hospital.com"
+              <label className="form-label" htmlFor="ar-email">Work email *</label>
+              <input id="ar-email" className="form-input" type="email" placeholder="sara.malik@hospital.com.pk" maxLength={120}
                 value={data.requested_admin_email}
-                onChange={e => setData({ ...data, requested_admin_email: e.target.value.toLowerCase() })}
+                onChange={e => set('requested_admin_email', e.target.value.toLowerCase().trim())}
                 style={adminEmailCheck.borderStyle} />
-              <EmailFieldError check={adminEmailCheck} onAccept={v => setData({ ...data, requested_admin_email: v.toLowerCase() })} />
+              <EmailFieldError check={adminEmailCheck} onAccept={v => set('requested_admin_email', v.toLowerCase())} />
+            </div>
+            <div>
+              <label className="form-label" htmlFor="ar-title">Job title at the hospital *</label>
+              <input id="ar-title" className="form-input" placeholder="Transplant Coordinator" maxLength={80}
+                value={data.requested_admin_designation}
+                onChange={e => set('requested_admin_designation', e.target.value)} />
+            </div>
+            <div>
+              <label className="form-label" htmlFor="ar-phone">Work phone *</label>
+              <input id="ar-phone" className="form-input" type="tel" placeholder="0300-1234567" maxLength={30}
+                value={data.requested_admin_phone}
+                onChange={e => set('requested_admin_phone', e.target.value)} />
             </div>
           </div>
           <div style={{ marginTop: '10px' }}>
-            <label className="form-label">Justification (optional)</label>
-            <textarea className="form-input" rows="3"
-              placeholder="Why does the hospital need this admin? Helps super admin make a decision."
+            <label className="form-label" htmlFor="ar-reason">Why does the hospital need this admin? *</label>
+            <textarea id="ar-reason" className="form-input" rows="3" maxLength={1000}
+              placeholder="e.g. Our transplant unit has grown and we need a second administrator for case review and staff accounts."
               value={data.justification}
-              onChange={e => setData({ ...data, justification: e.target.value })} />
+              onChange={e => set('justification', e.target.value)} />
           </div>
           <div style={{ marginTop: '12px', display: 'flex', justifyContent: 'flex-end' }}>
             <button className="btn btn-primary" onClick={handleSubmit} disabled={busy}>
-              {busy ? 'Submitting…' : '📨 Submit Request'}
+              {busy ? 'Sending…' : '📨 Send Request'}
             </button>
           </div>
         </div>
@@ -580,6 +600,8 @@ const HospitalRequestList = ({ requests, onChange, embedded = false }) => {
                     </div>
                     <div style={{ fontSize: '12px', color: 'var(--text2)' }}>
                       📧 {r.requested_admin_email}
+                      {r.requested_admin_designation && <> · {r.requested_admin_designation}</>}
+                      {r.requested_admin_phone && <> · {r.requested_admin_phone}</>}
                     </div>
                     {r.justification && (
                       <div style={{ fontSize: '12px', color: 'var(--text2)', marginTop: '6px', fontStyle: 'italic' }}>
@@ -709,9 +731,18 @@ const SuperAdminRequestList = ({ requests, onChange }) => {
                         <strong>{r.requested_admin_name}</strong>
                         <span className={`badge ${badge.cls}`}>{badge.label}</span>
                       </div>
+                      {r.requested_admin_designation && (
+                        <div style={{ fontSize: '12px', color: 'var(--text1)', fontWeight: 600, marginBottom: '2px' }}>{r.requested_admin_designation}</div>
+                      )}
                       <div style={{ fontSize: '12px', color: 'var(--text2)' }}>📧 {r.requested_admin_email}</div>
+                      {r.requested_admin_phone && (
+                        <div style={{ fontSize: '12px', color: 'var(--text2)', marginTop: '2px' }}>📞 {r.requested_admin_phone}</div>
+                      )}
                       <div style={{ fontSize: '12px', color: 'var(--text2)', marginTop: '4px' }}>
                         🏥 {r.hospital?.name} <span style={{ color: 'var(--text3)' }}>({r.hospital?.email})</span>
+                        {r.status === 'pending' && (
+                          <span style={{ color: 'var(--text3)' }}> · {r.hospital_admin_count === 0 ? 'no admins yet' : `already has ${r.hospital_admin_count} admin${r.hospital_admin_count === 1 ? '' : 's'}`}</span>
+                        )}
                       </div>
                       {r.justification && (
                         <div style={{ fontSize: '12px', color: 'var(--text2)', marginTop: '6px', fontStyle: 'italic' }}>
@@ -762,8 +793,12 @@ const SuperAdminRequestList = ({ requests, onChange }) => {
             <div className="modal-body">
               <div style={{ padding: '12px', background: 'var(--surface2)', borderRadius: '6px', marginBottom: '14px' }}>
                 <strong>{reviewing.requested_admin_name}</strong>
-                <div style={{ fontSize: '12px', color: 'var(--text2)' }}>{reviewing.requested_admin_email}</div>
-                <div style={{ fontSize: '12px', color: 'var(--text2)', marginTop: '4px' }}>For hospital: {reviewing.hospital?.name}</div>
+                {reviewing.requested_admin_designation && <span style={{ color: 'var(--text2)' }}> · {reviewing.requested_admin_designation}</span>}
+                <div style={{ fontSize: '12px', color: 'var(--text2)' }}>{reviewing.requested_admin_email}{reviewing.requested_admin_phone && ` · ${reviewing.requested_admin_phone}`}</div>
+                <div style={{ fontSize: '12px', color: 'var(--text2)', marginTop: '4px' }}>
+                  For hospital: {reviewing.hospital?.name}
+                  {typeof reviewing.hospital_admin_count === 'number' && ` (${reviewing.hospital_admin_count === 0 ? 'no admins yet' : `already has ${reviewing.hospital_admin_count}`})`}
+                </div>
               </div>
 
               {mode === 'approve' ? (
@@ -781,7 +816,7 @@ const SuperAdminRequestList = ({ requests, onChange }) => {
                 <>
                   <label className="form-label">Reason for Rejection (≥ 10 characters) *</label>
                   <textarea className="form-input" rows="4" value={notes} onChange={e => setNotes(e.target.value)}
-                    placeholder="e.g. The proposed email belongs to a deactivated user. Please submit a new request with a fresh email." />
+                    placeholder="e.g. The hospital already has enough admins for its case volume." />
                   <div style={{ fontSize: '11px', color: notes.trim().length >= 10 ? 'var(--success)' : 'var(--text3)', marginTop: '4px' }}>
                     {notes.trim().length}/10 characters
                   </div>

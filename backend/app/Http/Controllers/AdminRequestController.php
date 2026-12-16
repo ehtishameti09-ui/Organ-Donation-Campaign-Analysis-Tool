@@ -12,6 +12,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use App\Rules\MeaningfulText;
 use App\Rules\PersonName;
+use App\Rules\ValidPhone;
 
 class AdminRequestController extends Controller
 {
@@ -23,10 +24,17 @@ class AdminRequestController extends Controller
             abort(403, 'Only approved hospitals can request admin accounts.');
         }
 
+        $request->merge(['requested_admin_email' => strtolower(trim((string) $request->input('requested_admin_email')))]);
         $data = $request->validate([
-            'requested_admin_name'  => ['required', 'string', 'max:60', new PersonName],
-            'requested_admin_email' => ['required', 'email', 'max:120'],
-            'justification'         => ['nullable', 'string', 'max:1000', MeaningfulText::freeText()],
+            'requested_admin_name'        => ['required', 'string', 'max:60', new PersonName],
+            'requested_admin_email'       => ['required', 'email', 'max:120'],
+            'requested_admin_designation' => ['required', 'string', 'min:2', 'max:80', MeaningfulText::label()],
+            'requested_admin_phone'       => ['required', 'string', 'max:30', new ValidPhone],
+            'justification'               => ['required', 'string', 'min:20', 'max:1000', MeaningfulText::freeText()],
+        ], [
+            'justification.required' => 'Please explain why the hospital needs this admin.',
+            'justification.min'      => 'Please explain why the hospital needs this admin in at least 20 characters.',
+            'requested_admin_designation.required' => "Please give the person's job title at the hospital.",
         ]);
 
         // Block duplicate pending requests for same email at this hospital
@@ -51,7 +59,9 @@ class AdminRequestController extends Controller
             'hospital_id'           => $user->id,
             'requested_admin_name'  => $data['requested_admin_name'],
             'requested_admin_email' => $data['requested_admin_email'],
-            'justification'         => $data['justification'] ?? null,
+            'requested_admin_designation' => $data['requested_admin_designation'],
+            'requested_admin_phone' => $data['requested_admin_phone'],
+            'justification'         => $data['justification'],
             'status'                => 'pending',
         ]);
 
@@ -82,7 +92,23 @@ class AdminRequestController extends Controller
             $query->where('status', $status);
         }
 
-        return response()->json(['data' => $query->limit(200)->get()]);
+        $requests = $query->limit(200)->get();
+
+        // Helps the super admin judge each request: how many admins the
+        // hospital already has.
+        $adminCounts = User::where('role', 'admin')
+            ->whereIn('linked_hospital_id', $requests->pluck('hospital_id')->unique())
+            ->where(fn ($q) => $q->whereNull('is_deleted')->orWhere('is_deleted', false))
+            ->where(fn ($q) => $q->whereNull('banned')->orWhere('banned', false))
+            ->selectRaw('linked_hospital_id, count(*) as n')
+            ->groupBy('linked_hospital_id')
+            ->pluck('n', 'linked_hospital_id');
+
+        $requests->each(function (AdminRequest $r) use ($adminCounts) {
+            $r->setAttribute('hospital_admin_count', (int) ($adminCounts[$r->hospital_id] ?? 0));
+        });
+
+        return response()->json(['data' => $requests]);
     }
 
     /** POST /api/admin-requests/{id}/approve — super_admin approves and creates admin */

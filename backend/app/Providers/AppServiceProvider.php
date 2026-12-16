@@ -36,5 +36,24 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('email-verification', function ($request) {
             return Limit::perFiveMinutes(3)->by($request->ip());
         });
+
+        // Module 12 — public portal. The figures are cached and cheap, and many
+        // people can share one address (a hospital or university network, where
+        // every open sign-in page polls the splash figures every 30 s), so the
+        // page data gets a generous budget of its own. Report downloads get a
+        // tighter one: nobody needs more than a few a minute.
+        RateLimiter::for('public-portal', function ($request) {
+            return Limit::perMinute(240)->by($request->ip());
+        });
+        // A waiting patient telling their hospital about a change. Named, so
+        // it keeps its own counter: a plain `throttle:N,M` on a route keys on
+        // the user id exactly like the global API throttle and shares its
+        // count, which blocked the first report after one dashboard load.
+        RateLimiter::for('patient-reports', function ($request) {
+            return Limit::perHour(10)->by('patient-report:'.($request->user()?->id ?: $request->ip()));
+        });
+        RateLimiter::for('public-reports', function ($request) {
+            return Limit::perMinute(20)->by($request->ip());
+        });
     }
 }

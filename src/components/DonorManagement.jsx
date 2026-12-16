@@ -1,7 +1,7 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import {
   getDonors, getDonorsByHospital, verifyDonor, reviewDocument, getDocumentBlob,
-  getVerificationMetrics, createNotification, logUserAction, addActivity,
+  createNotification, logUserAction, addActivity,
   getAppeals, reviewAppeal
 } from '../utils/auth';
 import { generateRegistrationPDF } from '../utils/pdfReport';
@@ -100,7 +100,6 @@ const DocumentLightboxModal = ({ doc, onClose }) => {
 
 const DonorManagement = ({ currentUser }) => {
   const [donors, setDonors] = useState([]);
-  const [metrics, setMetrics] = useState({});
   const [search, setSearch] = useState('');
   const [filterBlood, setFilterBlood] = useState('');
   const [filterStatus, setFilterStatus] = useState('');
@@ -133,10 +132,11 @@ const DonorManagement = ({ currentUser }) => {
     const refresh = () => {
       loadDonors();
       loadAppeals();
-      getVerificationMetrics().then(m => setMetrics(m)).catch(() => {});
     };
     refresh();
-    const intervalId = setInterval(refresh, 20000);
+    // The full list can be thousands of donors: refresh every minute, and
+    // not at all while the browser tab is hidden (focus refreshes it).
+    const intervalId = setInterval(() => { if (!document.hidden) refresh(); }, 60000);
     const onFocus = () => refresh();
     window.addEventListener('focus', onFocus);
     return () => {
@@ -169,17 +169,33 @@ const DonorManagement = ({ currentUser }) => {
         const fresh = data.find(d => d.id === prev.id);
         return fresh || prev;
       });
-      const m = await getVerificationMetrics();
-      setMetrics(m);
     } catch {}
   };
+
+  // Everything the cards, pipeline and tabs show is counted from the same
+  // list, so the numbers always agree with each other and with the table.
+  // "submitted" means sent in and waiting for the hospital, i.e. pending.
+  const PENDING_STATUSES = ['', 'pending', 'submitted', 'registered'];
+  const isPending = (d) => PENDING_STATUSES.includes(d.verificationStatus || '');
+  const counts = useMemo(() => {
+    const c = { total: donors.length, pending: 0, review: 0, approved: 0, rejected: 0 };
+    donors.forEach(d => {
+      if (isPending(d)) c.pending++;
+      else if (d.verificationStatus === 'under_review') c.review++;
+      else if (d.verificationStatus === 'approved') c.approved++;
+      else if (d.verificationStatus === 'rejected') c.rejected++;
+    });
+    const decided = c.approved + c.rejected;
+    c.rejectionRate = decided ? Math.round((c.rejected / decided) * 100) : 0;
+    return c;
+  }, [donors]);
 
   const filteredDonors = donors.filter(d => {
     const q = search.toLowerCase();
     const matchSearch = !q || d.name?.toLowerCase().includes(q) || d.email?.toLowerCase().includes(q) ||
       d.bloodType?.toLowerCase().includes(q) || d.city?.toLowerCase().includes(q);
     const matchBlood = !filterBlood || d.bloodType === filterBlood;
-    const vStatus = d.verificationStatus || 'pending';
+    const vStatus = isPending(d) ? 'pending' : d.verificationStatus;
     const matchStatus = !filterStatus || vStatus === filterStatus;
     const matchOrgan = !filterOrgan || (d.pledgedOrgans || []).includes(filterOrgan);
     const regDate = d.registrationDate ? new Date(d.registrationDate) : null;
@@ -187,7 +203,7 @@ const DonorManagement = ({ currentUser }) => {
     const matchTo = !filterDateTo || (regDate && regDate <= new Date(filterDateTo + 'T23:59:59'));
 
     if (activeTab === 'pending') return matchSearch && matchBlood && matchOrgan && matchFrom && matchTo &&
-      (!d.verificationStatus || d.verificationStatus === 'pending');
+      isPending(d);
     if (activeTab === 'review') return matchSearch && matchBlood && matchOrgan && matchFrom && matchTo &&
       d.verificationStatus === 'under_review';
     if (activeTab === 'approved') return matchSearch && matchBlood && matchOrgan && matchFrom && matchTo &&
@@ -304,13 +320,13 @@ const DonorManagement = ({ currentUser }) => {
     <div>
       {/* Metrics Row */}
       <div className="grid4" style={{ marginBottom: '20px' }}>
-        <MetricCard value={metrics.total || 0} label="Total Donors" color="blue"
+        <MetricCard value={counts.total} label="Total Donors" color="blue"
           icon={<path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/>} />
-        <MetricCard value={metrics.pending || 0} label="Pending Review" color="amber"
+        <MetricCard value={counts.pending + counts.review} label="Awaiting Review" color="amber"
           icon={<><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></>} />
-        <MetricCard value={`${metrics.avgApprovalDays || 0}d`} label="Avg. Approval Time" color="purple"
-          icon={<><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></>} />
-        <MetricCard value={`${metrics.rejectionRate || 0}%`} label="Rejection Rate" color="red"
+        <MetricCard value={counts.approved} label="Approved Donors" color="purple"
+          icon={<><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></>} />
+        <MetricCard value={`${counts.rejectionRate}%`} label="Rejection Rate" color="red"
           icon={<><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></>} />
       </div>
 
@@ -324,11 +340,11 @@ const DonorManagement = ({ currentUser }) => {
         </div>
         <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
           {[
-            { label: 'Registered', val: metrics.total, color: '#8494a8' },
-            { label: 'Under Review', val: Math.max(0, (metrics.total || 0) - (metrics.approved || 0) - (metrics.rejected || 0) - (metrics.pending || 0)), color: '#1a5c9e' },
-            { label: 'Approved', val: metrics.approved, color: '#0eb07a' },
-            { label: 'Rejected', val: metrics.rejected, color: '#d63e3e' },
-            { label: 'Pending', val: metrics.pending, color: '#e8900a' },
+            { label: 'Registered', val: counts.total, color: '#8494a8' },
+            { label: 'Pending', val: counts.pending, color: '#e8900a' },
+            { label: 'Under Review', val: counts.review, color: '#1a5c9e' },
+            { label: 'Approved', val: counts.approved, color: '#0eb07a' },
+            { label: 'Rejected', val: counts.rejected, color: '#d63e3e' },
           ].map((item, i) => (
             <div key={i} style={{ flex: 1, minWidth: '100px', background: 'var(--surface2)', borderRadius: 'var(--radius)', padding: '12px 16px', borderTop: `3px solid ${item.color}` }}>
               <div style={{ fontSize: '22px', fontWeight: '700', color: 'var(--text1)' }}>{item.val || 0}</div>
@@ -393,10 +409,10 @@ const DonorManagement = ({ currentUser }) => {
       <div style={{ display: 'flex', gap: '4px', marginBottom: '16px', background: 'var(--surface)', borderRadius: 'var(--radius)', padding: '4px', border: '1px solid var(--border)', width: 'fit-content' }}>
         {[
           { key: 'all', label: `All (${donors.length})` },
-          { key: 'pending', label: `Pending (${donors.filter(d => !d.verificationStatus || d.verificationStatus === 'pending').length})` },
-          { key: 'review', label: `Under Review (${donors.filter(d => d.verificationStatus === 'under_review').length})` },
-          { key: 'approved', label: `Approved (${donors.filter(d => d.verificationStatus === 'approved').length})` },
-          { key: 'rejected', label: `Rejected (${donors.filter(d => d.verificationStatus === 'rejected').length})` },
+          { key: 'pending', label: `Pending (${counts.pending})` },
+          { key: 'review', label: `Under Review (${counts.review})` },
+          { key: 'approved', label: `Approved (${counts.approved})` },
+          { key: 'rejected', label: `Rejected (${counts.rejected})` },
           { key: 'appeal', label: `Under Appeal (${donors.filter(d => !!appealByDonor[d.id]).length})` },
         ].map(t => (
           <button key={t.key} onClick={() => setActiveTab(t.key)}
@@ -468,6 +484,12 @@ const DonorManagement = ({ currentUser }) => {
                       </td>
                       <td>
                         <span className={`badge ${sc.cls}`}>{sc.label}</span>
+                        {donor.withdrawnAt && (
+                          <span className="badge badge-gray" style={{ marginLeft: '6px', fontSize: '10px' }}
+                            title={`Withdrawn by the donor on ${new Date(donor.withdrawnAt).toLocaleDateString()}${donor.withdrawalReason ? `: ${donor.withdrawalReason}` : ''}. Not offered for matching.`}>
+                            Withdrawn
+                          </span>
+                        )}
                         {appealByDonor[donor.id] && (
                           <span className="badge badge-amber" style={{ marginLeft: '6px', fontSize: '10px' }}>⚖️ Under Appeal</span>
                         )}

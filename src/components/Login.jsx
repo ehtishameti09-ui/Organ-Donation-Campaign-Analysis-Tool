@@ -7,7 +7,7 @@ import { firstTextError } from '../utils/validation';
 import GoogleAuthButton from './GoogleAuthButton';
 import { API_BASE } from '../config';
 
-const Login = ({ onLoginSuccess, onCreateAccount }) => {
+const Login = ({ onLoginSuccess, onCreateAccount, onOpenPortal }) => {
   const [email, setEmail] = useState('');
   const emailCheck = useEmailField(email);
   const [password, setPassword] = useState('');
@@ -668,6 +668,14 @@ const Login = ({ onLoginSuccess, onCreateAccount }) => {
           >
             Don't have an account? Create one
           </button>
+
+          {onOpenPortal && (
+            <div style={{ textAlign: 'center', marginBottom: '12px' }}>
+              <a href="#portal" className="form-link" onClick={(e) => { e.preventDefault(); onOpenPortal(); }}>
+                ← Public portal: figures, FAQs and how to become a donor
+              </a>
+            </div>
+          )}
 
           <div className="demo-box">
             <div className="demo-box-title">Demo Credentials — Click any role to test</div>

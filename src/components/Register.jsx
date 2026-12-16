@@ -215,6 +215,10 @@ const Register = ({ onRegistrationSuccess, onBackToLogin }) => {
   useEffect(() => {
     if (!isMounted.current) { isMounted.current = true; return; }
     if (isPopping.current) return;
+    // Already on this exact entry (React StrictMode runs this effect twice in
+    // development): pushing again would leave a duplicate that Back lands on.
+    const cur = window.history.state || {};
+    if (cur.showRegister === true && cur.regStep === step && (cur.regAccountType ?? null) === accountType) return;
     window.history.pushState(
       { page: 'dashboard', settingsTab: null, showRegister: true, regStep: step, regAccountType: accountType },
       '',

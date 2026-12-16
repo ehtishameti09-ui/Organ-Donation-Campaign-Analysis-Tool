@@ -9,6 +9,7 @@ use App\Models\Notification;
 use App\Models\User;
 use App\Support\CaseScope;
 use App\Services\ActivityLogger;
+use App\Services\PatientAvailability;
 use Illuminate\Http\Request;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Validation\Rule;
@@ -21,7 +22,10 @@ class RecipientController extends Controller
     public function index(Request $request): JsonResponse
     {
         $authUser = $request->user();
-        $query = User::where('role', 'recipient')->with(['recipientProfile', 'clinicalProfile']);
+        $query = User::where('role', 'recipient')->with(array_merge(
+            ['recipientProfile', 'donorProfile', 'hospitalProfile', 'clinicalProfile'],
+            AuthController::LIST_RELATIONS,
+        ));
 
         if ($authUser->isHospital()) {
             $query->where('preferred_hospital_id', $authUser->id);
@@ -34,8 +38,15 @@ class RecipientController extends Controller
             $query->whereHas('recipientProfile', fn ($q) => $q->where('organ_needed', $organ));
         }
 
-        $recipients = $query->orderByDesc('created_at')->paginate($request->integer('per_page', 25));
-        $recipients->getCollection()->transform(fn ($u) => app(AuthController::class)->userResource($u));
+        $recipients = $query->orderByDesc('created_at')->paginate(self::perPage($request));
+        // Whether each patient can come in for an offer, from what they have
+        // reported: one query for the whole page.
+        $availability = PatientAvailability::forPatients($recipients->getCollection()->pluck('id')->all());
+        $resource = app(AuthController::class); // one instance: it remembers hospitals it has looked up
+        $recipients->getCollection()->transform(fn ($u) => array_merge(
+            $resource->userResource($u),
+            ['availability' => $availability[$u->id] ?? ['flags' => [], 'unseen' => 0]],
+        ));
         return response()->json($recipients);
     }
 
@@ -322,6 +333,8 @@ class RecipientController extends Controller
         ]);
         ActivityLogger::logActivity('recipient_'.$data['action'].'d', 'Recipient '.$data['action'].'d', $recipient->name, [
             'user_id' => $recipient->id, 'actor_id' => $request->user()->id,
+            // Shown to the patient on their case timeline (never the reviewer's name).
+            'metadata' => ['notes' => $data['notes'] ?? null],
         ]);
 
         return response()->json(['message' => 'Recipient case '.$data['action'].'d.']);

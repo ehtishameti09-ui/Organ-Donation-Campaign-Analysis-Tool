@@ -22,7 +22,10 @@ class DonorController extends Controller
     public function index(Request $request): JsonResponse
     {
         $authUser = $request->user();
-        $query = User::where('role', 'donor')->with(['donorProfile', 'clinicalProfile', 'documents']);
+        $query = User::where('role', 'donor')->with(array_merge(
+            ['donorProfile', 'recipientProfile', 'hospitalProfile', 'clinicalProfile', 'documents'],
+            AuthController::LIST_RELATIONS,
+        ));
 
         if ($authUser->isHospital()) {
             $query->where('preferred_hospital_id', $authUser->id);
@@ -35,8 +38,9 @@ class DonorController extends Controller
             $query->whereHas('donorProfile', fn ($q) => $q->where('blood_type', $blood));
         }
 
-        $donors = $query->orderByDesc('created_at')->paginate($request->integer('per_page', 25));
-        $donors->getCollection()->transform(fn ($u) => app(AuthController::class)->userResource($u));
+        $donors = $query->orderByDesc('created_at')->paginate(self::perPage($request));
+        $resource = app(AuthController::class); // one instance: it remembers hospitals it has looked up
+        $donors->getCollection()->transform(fn ($u) => $resource->userResource($u));
         return response()->json($donors);
     }
 
@@ -162,6 +166,8 @@ class DonorController extends Controller
         ]);
         ActivityLogger::logActivity('donor_'.$data['action'].'d', 'Donor '.$data['action'].'d', $donor->name, [
             'user_id' => $donor->id, 'actor_id' => $request->user()->id,
+            // Shown to the patient on their case timeline (never the reviewer's name).
+            'metadata' => ['notes' => $data['notes'] ?? null],
         ]);
 
         return response()->json(['message' => 'Donor case '.$data['action'].'d.']);

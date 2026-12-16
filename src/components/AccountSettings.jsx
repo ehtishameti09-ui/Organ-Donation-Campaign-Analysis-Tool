@@ -49,7 +49,6 @@ const RECIPIENT_DOCS = [
   { key: 'insuranceProof', label: 'Insurance/Treatment Coverage', required: false },
 ];
 
-const BLOOD_TYPES = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'];
 
 const AccountSettings = ({ user, onUpdate, initialTab, onNavigate }) => {
   // Determine tabs based on role
@@ -180,27 +179,17 @@ const AccountSettings = ({ user, onUpdate, initialTab, onNavigate }) => {
     return initial;
   });
   // Donor-specific preferences
+  // What to donate, next of kin and "family knows" live on the dashboard
+  // (MyCaseDashboard), where the living-donor rules apply and the hospital is told.
   const [donorPrefs, setDonorPrefs] = useState({
-    donationConsent: user.donationConsent !== false,
-    willingness: user.donationWillingness || 'open',
-    familyNotified: user.familyNotified || false,
-    pledgedOrgans: user.pledgedOrgans || [],
-    donationType: user.donationType || 'deceased',
-    nextOfKin: user.nextOfKin || '',
-    contactPreference: user.contactPreference || 'phone',
+    contactPreference: user.contactPreference === 'email' ? 'email' : 'phone',
     availableForUrgent: user.availableForUrgent !== false,
   });
 
   // Recipient-specific preferences
+  // Organ, blood group and urgency are clinical and recorded by the hospital.
   const [recipientPrefs, setRecipientPrefs] = useState({
-    organNeeded: user.organNeeded || '',
-    bloodCompatibility: user.bloodCompatibility || 'compatible',
-    urgencySelf: user.urgencySelf || 'moderate',
-    waitingListVisibility: user.waitingListVisibility !== false,
-    travelReady: user.travelReady || false,
-    contactPreference: user.contactPreference || 'phone',
-    notifyOnMatch: user.notifyOnMatch !== false,
-    preferredHospitalNotes: user.preferredHospitalNotes || '',
+    travelReady: !!user.travelReady,
   });
 
   const [userNotifs, setUserNotifs] = useState([]);
@@ -459,64 +448,25 @@ const AccountSettings = ({ user, onUpdate, initialTab, onNavigate }) => {
     }
   };
 
-  const saveDonorPrefs = async () => {
-    if (donorPrefs.nextOfKin && donorPrefs.nextOfKin.trim()) {
-      const kin = validateName(donorPrefs.nextOfKin);
-      if (!kin.ok) { toast(`Next of kin: ${kin.error}`, 'error'); return; }
-    }
+  const savePrefs = async (updates, done) => {
     setSaving(true);
-    const updates = {
-      donationConsent: donorPrefs.donationConsent,
-      donationWillingness: donorPrefs.willingness,
-      familyNotified: donorPrefs.familyNotified,
-      pledgedOrgans: donorPrefs.pledgedOrgans,
-      donationType: donorPrefs.donationType,
-      nextOfKin: donorPrefs.nextOfKin,
-      contactPreference: donorPrefs.contactPreference,
-      availableForUrgent: donorPrefs.availableForUrgent,
-    };
     try {
       await updateUserViaAPI(user.id, updates);
       onUpdate && onUpdate({ ...user, ...updates });
-      toast('Donor preferences saved!', 'success');
+      toast(done, 'success');
     } catch (err) {
       toast(err.message || 'Save failed.', 'error');
     } finally {
       setSaving(false);
     }
   };
-
-  const saveRecipientPrefs = async () => {
-    setSaving(true);
-    const updates = {
-      organNeeded: recipientPrefs.organNeeded,
-      bloodCompatibility: recipientPrefs.bloodCompatibility,
-      urgencySelf: recipientPrefs.urgencySelf,
-      waitingListVisibility: recipientPrefs.waitingListVisibility,
-      travelReady: recipientPrefs.travelReady,
-      contactPreference: recipientPrefs.contactPreference,
-      notifyOnMatch: recipientPrefs.notifyOnMatch,
-      preferredHospitalNotes: recipientPrefs.preferredHospitalNotes,
-    };
-    try {
-      await updateUserViaAPI(user.id, updates);
-      onUpdate && onUpdate({ ...user, ...updates });
-      toast('Recipient preferences saved!', 'success');
-    } catch (err) {
-      toast(err.message || 'Save failed.', 'error');
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const toggleOrganPledge = (organ) => {
-    setDonorPrefs(p => ({
-      ...p,
-      pledgedOrgans: p.pledgedOrgans.includes(organ)
-        ? p.pledgedOrgans.filter(o => o !== organ)
-        : [...p.pledgedOrgans, organ],
-    }));
-  };
+  const livingDonor = ['living', 'both'].includes(user.donationType);
+  const saveDonorPrefs = () => savePrefs({
+    contactPreference: donorPrefs.contactPreference,
+    ...(livingDonor ? { availableForUrgent: donorPrefs.availableForUrgent } : {}),
+  }, 'Preferences saved.');
+  const saveRecipientPrefs = () => savePrefs({ travelReady: recipientPrefs.travelReady }, 'Preferences saved.');
+  const recipientListed = user.role === 'recipient' && !['registered', 'pending'].includes(user.status);
 
   // Open an already-submitted document in the shared windowed viewer
   // (minimize / restore / fullscreen / close).
@@ -738,20 +688,13 @@ const AccountSettings = ({ user, onUpdate, initialTab, onNavigate }) => {
               <>
                 <div className="form-group">
                   <label className="form-label">Blood Type</label>
-                  <select className="form-select" value={profileData.bloodType}
-                    onChange={e => setProfileData(p => ({ ...p, bloodType: e.target.value }))}>
-                    <option value="">Select</option>
-                    {BLOOD_TYPES.map(b => <option key={b} value={b}>{b}</option>)}
-                  </select>
+                  <input className="form-input" value={profileData.bloodType || 'Not recorded'} disabled readOnly />
+                  <p className="form-hint">Recorded at registration. Ask your hospital to correct it.</p>
                 </div>
                 <div className="form-group">
                   <label className="form-label">Age</label>
-                  <input type="number" className="form-input" value={profileData.age}
-                    onChange={e => {
-                      const v = parseInt(e.target.value);
-                      if (!isNaN(v) && v < 18) { toast('Age must be at least 18.', 'error'); return; }
-                      setProfileData(p => ({ ...p, age: e.target.value }));
-                    }} min="18" max="120" />
+                  <input className="form-input" value={profileData.age || 'Not recorded'} disabled readOnly />
+                  <p className="form-hint">Worked out from your date of birth.</p>
                 </div>
               </>
             )}
@@ -760,26 +703,22 @@ const AccountSettings = ({ user, onUpdate, initialTab, onNavigate }) => {
               <>
                 <div className="form-group">
                   <label className="form-label">Organ Needed</label>
-                  <select className="form-select" value={profileData.organNeeded}
+                  <select className="form-select" value={profileData.organNeeded} disabled={recipientListed}
                     onChange={e => setProfileData(p => ({ ...p, organNeeded: e.target.value }))}>
                     <option value="">Select</option>
                     {ORGANS_LIST.map(o => <option key={o} value={o.toLowerCase()}>{o}</option>)}
                   </select>
+                  {recipientListed && <p className="form-hint">Recorded by your hospital. Contact them to change it.</p>}
                 </div>
                 <div className="form-group">
                   <label className="form-label">Age</label>
-                  <input type="number" className="form-input" value={profileData.age}
-                    onChange={e => {
-                      const v = parseInt(e.target.value);
-                      if (!isNaN(v) && v < 18) { toast('Age must be at least 18.', 'error'); return; }
-                      setProfileData(p => ({ ...p, age: e.target.value }));
-                    }} min="18" max="120" />
+                  <input className="form-input" value={profileData.age || 'Not recorded'} disabled readOnly />
+                  <p className="form-hint">Worked out from the date of birth.</p>
                 </div>
                 <div className="form-group" style={{ gridColumn: '1/-1' }}>
                   <label className="form-label">Diagnosis</label>
-                  <input className="form-input" value={profileData.diagnosis}
-                    onChange={e => setProfileData(p => ({ ...p, diagnosis: e.target.value }))}
-                    placeholder="e.g. End-Stage Renal Disease" />
+                  <input className="form-input" value={profileData.diagnosis || 'Not recorded yet'} disabled readOnly />
+                  <p className="form-hint">Recorded by your care team.</p>
                 </div>
               </>
             )}
@@ -1270,111 +1209,35 @@ const AccountSettings = ({ user, onUpdate, initialTab, onNavigate }) => {
       {activeTab === 'preferences' && user.role === 'donor' && (
         <div className="card">
           <div className="card-header">
-            <div className="card-title">🫀 Donor Preferences</div>
-            <div className="card-sub">Manage your organ donation pledge, consent, and contact preferences</div>
+            <div className="card-title">Donor preferences</div>
+            <div className="card-sub">How your hospital gets in touch with you</div>
           </div>
-
-          {/* Consent block */}
-          <div style={{ marginBottom: '20px' }}>
-            <label style={{ display: 'flex', alignItems: 'center', gap: '12px', cursor: 'pointer', padding: '14px', background: 'var(--surface2)', borderRadius: 'var(--radius)', marginBottom: '12px' }}>
-              <input type="checkbox" checked={donorPrefs.donationConsent}
-                onChange={e => setDonorPrefs(p => ({ ...p, donationConsent: e.target.checked }))}
-                style={{ width: '16px', height: '16px' }} />
-              <div>
-                <div style={{ fontSize: '14px', fontWeight: '600', color: 'var(--text1)' }}>Active Donation Consent</div>
-                <div style={{ fontSize: '12px', color: 'var(--text3)' }}>I currently consent to organ and tissue donation under THOTA 2010.</div>
-              </div>
-            </label>
-
-            <label style={{ display: 'flex', alignItems: 'center', gap: '12px', cursor: 'pointer', padding: '14px', background: 'var(--surface2)', borderRadius: 'var(--radius)', marginBottom: '12px' }}>
-              <input type="checkbox" checked={donorPrefs.familyNotified}
-                onChange={e => setDonorPrefs(p => ({ ...p, familyNotified: e.target.checked }))}
-                style={{ width: '16px', height: '16px' }} />
-              <div>
-                <div style={{ fontSize: '14px', fontWeight: '600', color: 'var(--text1)' }}>Family Notified</div>
-                <div style={{ fontSize: '12px', color: 'var(--text3)' }}>My family members are aware of my organ donation decision.</div>
-              </div>
-            </label>
-
-            <label style={{ display: 'flex', alignItems: 'center', gap: '12px', cursor: 'pointer', padding: '14px', background: 'var(--surface2)', borderRadius: 'var(--radius)' }}>
+          <div style={{ display: 'flex', gap: '12px', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', padding: '14px 16px', background: 'var(--primary-light)', borderRadius: 'var(--radius)', marginBottom: '20px' }}>
+            <div style={{ fontSize: '13px', color: 'var(--text1)', lineHeight: 1.6, flex: '1 1 260px' }}>What you donate, your next of kin, and whether your family knows are all on your dashboard, under <strong>My decision</strong>.</div>
+            <button type="button" className="btn btn-outline btn-sm" onClick={() => onNavigate && onNavigate('dashboard')}>Go to my decision</button>
+          </div>
+          <div className="form-group">
+            <label className="form-label" htmlFor="contact-pref">How should your hospital contact you first?</label>
+            <select id="contact-pref" className="form-select" value={donorPrefs.contactPreference}
+              onChange={e => setDonorPrefs(p => ({ ...p, contactPreference: e.target.value }))}>
+              <option value="phone">Phone call</option>
+              <option value="email">Email</option>
+            </select>
+          </div>
+          {livingDonor && (
+            <label style={{ display: 'flex', alignItems: 'center', gap: '12px', cursor: 'pointer', padding: '14px', background: 'var(--surface2)', borderRadius: 'var(--radius)', marginBottom: '20px' }}>
               <input type="checkbox" checked={donorPrefs.availableForUrgent}
                 onChange={e => setDonorPrefs(p => ({ ...p, availableForUrgent: e.target.checked }))}
                 style={{ width: '16px', height: '16px' }} />
               <div>
-                <div style={{ fontSize: '14px', fontWeight: '600', color: 'var(--text1)' }}>Available for Urgent Calls</div>
-                <div style={{ fontSize: '12px', color: 'var(--text3)' }}>Allow Organ Donation Campaign Analysis Tool to contact you for urgent matching opportunities.</div>
+                <div style={{ fontSize: '14px', fontWeight: '600', color: 'var(--text1)' }}>Available at short notice</div>
+                <div style={{ fontSize: '12px', color: 'var(--text3)' }}>For living donation, your hospital may contact you at short notice. You can still say no.</div>
               </div>
             </label>
-          </div>
-
-          {/* Donation type */}
-          <div className="form-group">
-            <label className="form-label">Donation Type</label>
-            <select className="form-select" value={donorPrefs.donationType}
-              onChange={e => setDonorPrefs(p => ({ ...p, donationType: e.target.value }))}>
-              <option value="deceased">Deceased donation only (after death)</option>
-              <option value="living">Living donation (kidney, partial liver)</option>
-              <option value="both">Both living and deceased</option>
-            </select>
-          </div>
-
-          <div className="form-group">
-            <label className="form-label">Donation Willingness</label>
-            <select className="form-select" value={donorPrefs.willingness}
-              onChange={e => setDonorPrefs(p => ({ ...p, willingness: e.target.value }))}>
-              <option value="open">Open to all organ types</option>
-              <option value="specific">Only specific organs (selected below)</option>
-              <option value="restricted">Restricted (contact Organ Donation Campaign Analysis Tool for case review)</option>
-            </select>
-          </div>
-
-          {/* Pledged organs */}
-          <div className="form-group">
-            <label className="form-label">Pledged Organs / Tissues</label>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginTop: '6px' }}>
-              {ORGANS_LIST.map(organ => {
-                const selected = donorPrefs.pledgedOrgans.includes(organ);
-                return (
-                  <button key={organ} type="button" onClick={() => toggleOrganPledge(organ)}
-                    style={{
-                      padding: '8px 14px',
-                      borderRadius: '20px',
-                      border: `1.5px solid ${selected ? 'var(--accent)' : 'var(--border)'}`,
-                      background: selected ? 'var(--accent-light)' : 'var(--surface)',
-                      color: selected ? 'var(--accent)' : 'var(--text2)',
-                      fontSize: '12px',
-                      fontWeight: '600',
-                      cursor: 'pointer',
-                      transition: 'all .15s',
-                    }}>
-                    {selected ? '✓ ' : ''}{organ}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          <div className="form-group">
-            <label className="form-label">Next of Kin (Name & Relationship)</label>
-            <input type="text" className="form-input"
-              placeholder="e.g. Ahmed Khan (Brother)"
-              value={donorPrefs.nextOfKin}
-              onChange={e => setDonorPrefs(p => ({ ...p, nextOfKin: e.target.value }))} />
-          </div>
-
-          <div className="form-group">
-            <label className="form-label">Preferred Contact Method</label>
-            <select className="form-select" value={donorPrefs.contactPreference}
-              onChange={e => setDonorPrefs(p => ({ ...p, contactPreference: e.target.value }))}>
-              <option value="phone">Phone call</option>
-              <option value="sms">SMS</option>
-              <option value="email">Email</option>
-              <option value="any">Any method</option>
-            </select>
-          </div>
+          )}
 
           <button className="btn btn-primary" onClick={saveDonorPrefs} disabled={saving}>
-            {saving ? 'Saving...' : 'Save Donor Preferences'}
+            {saving ? 'Saving...' : 'Save preferences'}
           </button>
         </div>
       )}
@@ -1383,103 +1246,25 @@ const AccountSettings = ({ user, onUpdate, initialTab, onNavigate }) => {
       {activeTab === 'preferences' && user.role === 'recipient' && (
         <div className="card">
           <div className="card-header">
-            <div className="card-title">💚 Recipient Preferences</div>
-            <div className="card-sub">Manage your transplant request, urgency, and matching preferences</div>
+            <div className="card-title">Recipient preferences</div>
+            <div className="card-sub">What your hospital should know when planning an offer</div>
           </div>
-
-          <div className="form-group">
-            <label className="form-label">Organ Needed</label>
-            <select className="form-select" value={recipientPrefs.organNeeded}
-              onChange={e => setRecipientPrefs(p => ({ ...p, organNeeded: e.target.value }))}>
-              <option value="">— Select organ —</option>
-              {ORGANS_LIST.map(o => <option key={o} value={o}>{o}</option>)}
-            </select>
+          <div style={{ display: 'flex', gap: '12px', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', padding: '14px 16px', background: 'var(--primary-light)', borderRadius: 'var(--radius)', marginBottom: '20px' }}>
+            <div style={{ fontSize: '13px', color: 'var(--text1)', lineHeight: 1.6, flex: '1 1 260px' }}>The organ you need, your blood group and how urgent your case is are recorded by your hospital. To tell them about a change, such as being unwell or away, use your dashboard.</div>
+            <button type="button" className="btn btn-outline btn-sm" onClick={() => onNavigate && onNavigate('dashboard')}>Go to my dashboard</button>
           </div>
-
-          <div className="form-group">
-            <label className="form-label">Blood Compatibility Acceptance</label>
-            <select className="form-select" value={recipientPrefs.bloodCompatibility}
-              onChange={e => setRecipientPrefs(p => ({ ...p, bloodCompatibility: e.target.value }))}>
-              <option value="exact">Exact match only</option>
-              <option value="compatible">Any compatible blood type (recommended)</option>
-              <option value="emergency">Emergency override (life-threatening)</option>
-            </select>
-          </div>
-
-          <div className="form-group">
-            <label className="form-label">Self-Reported Urgency</label>
-            <select className="form-select" value={recipientPrefs.urgencySelf}
-              onChange={e => setRecipientPrefs(p => ({ ...p, urgencySelf: e.target.value }))}>
-              <option value="stable">Stable — routine waiting list</option>
-              <option value="moderate">Moderate — periodic monitoring needed</option>
-              <option value="high">High — declining health</option>
-              <option value="critical">Critical — life-threatening</option>
-            </select>
-            <p className="form-hint">Final urgency score is set by your treating doctor and Organ Donation Campaign Analysis Tool review.</p>
-          </div>
-
-          <div style={{ marginBottom: '20px' }}>
-            <label style={{ display: 'flex', alignItems: 'center', gap: '12px', cursor: 'pointer', padding: '14px', background: 'var(--surface2)', borderRadius: 'var(--radius)', marginBottom: '12px' }}>
-              <input type="checkbox" checked={recipientPrefs.waitingListVisibility}
-                onChange={e => setRecipientPrefs(p => ({ ...p, waitingListVisibility: e.target.checked }))}
-                style={{ width: '16px', height: '16px' }} />
-              <div>
-                <div style={{ fontSize: '14px', fontWeight: '600', color: 'var(--text1)' }}>Visible on Waiting List</div>
-                <div style={{ fontSize: '12px', color: 'var(--text3)' }}>Allow approved hospitals to see your case for matching.</div>
-              </div>
-            </label>
-
-            <label style={{ display: 'flex', alignItems: 'center', gap: '12px', cursor: 'pointer', padding: '14px', background: 'var(--surface2)', borderRadius: 'var(--radius)', marginBottom: '12px' }}>
-              <input type="checkbox" checked={recipientPrefs.travelReady}
-                onChange={e => setRecipientPrefs(p => ({ ...p, travelReady: e.target.checked }))}
-                style={{ width: '16px', height: '16px' }} />
-              <div>
-                <div style={{ fontSize: '14px', fontWeight: '600', color: 'var(--text1)' }}>Willing to Travel</div>
-                <div style={{ fontSize: '12px', color: 'var(--text3)' }}>I can travel to another city/hospital for the transplant if needed.</div>
-              </div>
-            </label>
-
-            <label style={{ display: 'flex', alignItems: 'center', gap: '12px', cursor: 'pointer', padding: '14px', background: 'var(--surface2)', borderRadius: 'var(--radius)' }}>
-              <input type="checkbox" checked={recipientPrefs.notifyOnMatch}
-                onChange={e => setRecipientPrefs(p => ({ ...p, notifyOnMatch: e.target.checked }))}
-                style={{ width: '16px', height: '16px' }} />
-              <div>
-                <div style={{ fontSize: '14px', fontWeight: '600', color: 'var(--text1)' }}>Instant Match Notifications</div>
-                <div style={{ fontSize: '12px', color: 'var(--text3)' }}>Notify me immediately when a potential donor match is found.</div>
-              </div>
-            </label>
-          </div>
-
-          <div className="form-group">
-            <label className="form-label">Preferred Contact Method</label>
-            <select className="form-select" value={recipientPrefs.contactPreference}
-              onChange={e => setRecipientPrefs(p => ({ ...p, contactPreference: e.target.value }))}>
-              <option value="phone">Phone call</option>
-              <option value="sms">SMS</option>
-              <option value="email">Email</option>
-              <option value="any">Any method</option>
-            </select>
-          </div>
-
-          <div className="form-group">
-            <label className="form-label">Notes for Hospital (optional)</label>
-            <textarea
-              className="form-input"
-              rows="4"
-              maxLength={500}
-              placeholder="Any preferences or accessibility needs you'd like the hospital to know…"
-              value={recipientPrefs.preferredHospitalNotes}
-              onChange={e => setRecipientPrefs(p => ({ ...p, preferredHospitalNotes: e.target.value }))}
-              style={{ resize: 'vertical', minHeight: '96px' }}
-            />
-            <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: '4px', fontSize: '11px', color: 'var(--text3)' }}>
-              <span>Visible to the hospital reviewing your case.</span>
-              <span>{(recipientPrefs.preferredHospitalNotes || '').length}/500</span>
+          <label style={{ display: 'flex', alignItems: 'center', gap: '12px', cursor: 'pointer', padding: '14px', background: 'var(--surface2)', borderRadius: 'var(--radius)', marginBottom: '20px' }}>
+            <input type="checkbox" checked={recipientPrefs.travelReady}
+              onChange={e => setRecipientPrefs(p => ({ ...p, travelReady: e.target.checked }))}
+              style={{ width: '16px', height: '16px' }} />
+            <div>
+              <div style={{ fontSize: '14px', fontWeight: '600', color: 'var(--text1)' }}>Willing to travel</div>
+              <div style={{ fontSize: '12px', color: 'var(--text3)' }}>I can travel to another city for the transplant if needed.</div>
             </div>
-          </div>
+          </label>
 
           <button className="btn btn-primary" onClick={saveRecipientPrefs} disabled={saving}>
-            {saving ? 'Saving...' : 'Save Recipient Preferences'}
+            {saving ? 'Saving...' : 'Save preferences'}
           </button>
         </div>
       )}

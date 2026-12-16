@@ -10,6 +10,8 @@ use App\Http\Controllers\Auth\EmailVerificationController;
 use App\Http\Controllers\UserController;
 use App\Http\Controllers\HospitalController;
 use App\Http\Controllers\DonorController;
+use App\Http\Controllers\MyCaseController;
+use App\Http\Controllers\PatientReportController;
 use App\Http\Controllers\RecipientController;
 use App\Http\Controllers\DocumentController;
 use App\Http\Controllers\NotificationController;
@@ -58,16 +60,18 @@ Route::post('/appeals/public', [\App\Http\Controllers\AppealController::class, '
 // email + password from the login modal to recover their account.
 Route::post('/users/restore-self-public', [\App\Http\Controllers\UserController::class, 'restoreSelfPublic'])->name('users.restore-self-public');
 
-// Public marketing stats — used on the login page splash. Cached briefly.
-Route::get('/stats/public', function () {
-    return \Illuminate\Support\Facades\Cache::remember('stats:public:v1', 30, function () {
-        return [
-            'transplants'  => \App\Models\User::where('role', 'donor')->where('status', 'approved')->count(),
-            'activeDonors' => \App\Models\User::where('role', 'donor')->where('status', 'approved')->where('registration_complete', true)->count(),
-            'hospitals'    => \App\Models\User::where('role', 'hospital')->where('status', 'approved')->count(),
-        ];
-    });
-})->name('stats.public');
+// Module 12 — Public Campaign Analysis & Awareness Portal. No sign-in; every
+// figure is a suppressed network-wide total (App\Services\PublicStatistics).
+// The sign-in page's three figures come from the same service, so the two can
+// never disagree.
+Route::middleware('throttle:public-portal')->group(function () {
+    Route::get('/stats/public', [\App\Http\Controllers\PublicPortalController::class, 'loginStats'])->name('stats.public');
+    Route::get('/public/overview', [\App\Http\Controllers\PublicPortalController::class, 'overview'])->name('public.overview');
+});
+Route::middleware('throttle:public-reports')->group(function () {
+    Route::get('/public/reports/annual-statistics.csv', [\App\Http\Controllers\PublicPortalController::class, 'annualCsv'])->name('public.reports.annual');
+    Route::get('/public/reports/fairness-summary.csv', [\App\Http\Controllers\PublicPortalController::class, 'fairnessCsv'])->name('public.reports.fairness');
+});
 
 // Documents — authenticated but NOT email-gated. A hospital (and donors/
 // recipients) must be able to submit registration documents before verifying
@@ -115,6 +119,20 @@ Route::middleware(['auth:sanctum', 'verified.email', 'not.banned', 'audit'])->gr
     Route::post('/donors/complete-registration', [DonorController::class, 'completeRegistration'])->name('donors.complete-registration');
     Route::post('/donors/sign-consent', [DonorController::class, 'signConsent'])->name('donors.sign-consent');
     Route::post('/donors/{donor}/verify', [DonorController::class, 'verify'])->name('donors.verify');
+
+    // Your own case (donor / recipient self-service)
+    Route::get('/me/case-timeline', [MyCaseController::class, 'timeline'])->name('me.case-timeline');
+    Route::patch('/me/donor/decision', [MyCaseController::class, 'updateDecision'])->name('me.donor.decision');
+    Route::post('/me/donor/withdraw', [MyCaseController::class, 'withdraw'])->name('me.donor.withdraw');
+    Route::post('/me/donor/rejoin', [MyCaseController::class, 'rejoin'])->name('me.donor.rejoin');
+    Route::post('/me/recipient/confirm-contact', [MyCaseController::class, 'confirmContact'])->name('me.recipient.confirm-contact');
+    Route::patch('/me/donor/next-of-kin', [MyCaseController::class, 'updateNextOfKin'])->name('me.donor.next-of-kin');
+    Route::patch('/me/recipient/readiness', [MyCaseController::class, 'updateReadiness'])->name('me.recipient.readiness');
+    Route::post('/me/recipient/report-change', [MyCaseController::class, 'reportChange'])->middleware('throttle:patient-reports')->name('me.recipient.report-change');
+    Route::get('/me/recipient/reports', [MyCaseController::class, 'myReports'])->name('me.recipient.reports');
+    Route::post('/me/recipient/reports/{report}/resolve', [MyCaseController::class, 'resolveReport'])->middleware('throttle:patient-reports')->name('me.recipient.reports.resolve');
+    Route::get('/patient-reports', [PatientReportController::class, 'index'])->name('patient-reports.index');
+    Route::post('/patient-reports/{report}/acknowledge', [PatientReportController::class, 'acknowledge'])->name('patient-reports.acknowledge');
 
     // Recipients
     Route::get('/recipients', [RecipientController::class, 'index'])->name('recipients.index');

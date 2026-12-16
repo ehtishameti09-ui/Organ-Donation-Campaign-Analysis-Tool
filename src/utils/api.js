@@ -19,6 +19,40 @@ const getHeaders = (includeAuth = true) => {
   return headers;
 };
 
+// Fetch every page of a paginated list (Laravel's paginate() shape) and
+// return { data: [...all rows], total }. The pages that use these lists filter
+// and count the rows themselves, so they need every row, not just page one.
+const PAGE_SIZE = 500; // the backend's maximum (Controller::MAX_PER_PAGE)
+// A list already being loaded is shared rather than requested again, so a
+// timer and a window-focus refresh landing together cost one load, not two.
+const inFlightLists = new Map();
+const fetchAllPages = (path, params = {}, errorMessage = 'Failed to load the list') => {
+  const key = `${path}?${new URLSearchParams(params)}|${localStorage.getItem('odcat_token') || ''}`;
+  if (inFlightLists.has(key)) return inFlightLists.get(key);
+  const promise = loadAllPages(path, params, errorMessage).finally(() => inFlightLists.delete(key));
+  inFlightLists.set(key, promise);
+  return promise;
+};
+const loadAllPages = async (path, params, errorMessage) => {
+  const pageUrl = (page) => {
+    const q = new URLSearchParams({ ...params, per_page: String(PAGE_SIZE), page: String(page) });
+    return `${API_BASE}${path}?${q}`;
+  };
+  const getPage = async (page) => {
+    const response = await fetch(pageUrl(page), { method: 'GET', headers: getHeaders(true) });
+    if (!response.ok) throw new Error(errorMessage);
+    return response.json();
+  };
+
+  const first = await getPage(1);
+  const lastPage = Number(first.last_page) || 1;
+  const rest = lastPage > 1
+    ? await Promise.all(Array.from({ length: lastPage - 1 }, (_, i) => getPage(i + 2)))
+    : [];
+  const data = [first, ...rest].flatMap((p) => p.data || []);
+  return { data, total: Number(first.total) || data.length };
+};
+
 // Helper to handle API errors
 const handleError = (error) => {
   if (error.response?.data?.message) {
@@ -286,19 +320,7 @@ export const resetPasswordViaAPI = async (email, token, password) => {
 
 // ===== USER API CALLS =====
 
-export const getUsersViaAPI = async (params = {}) => {
-  const query = new URLSearchParams(params).toString();
-  const response = await fetch(`${API_BASE}/users${query ? '?' + query : ''}`, {
-    method: 'GET',
-    headers: getHeaders(true),
-  });
-
-  if (!response.ok) {
-    throw new Error('Failed to fetch users');
-  }
-
-  return await response.json();
-};
+export const getUsersViaAPI = (params = {}) => fetchAllPages('/users', params, 'Failed to fetch users');
 
 export const getUserViaAPI = async (userId) => {
   const response = await fetch(`${API_BASE}/users/${userId}`, {
@@ -840,18 +862,7 @@ export const getActivitiesViaAPI = async () => {
 
 // ===== DONORS API CALLS =====
 
-export const getDonorsViaAPI = async () => {
-  const response = await fetch(`${API_BASE}/donors`, {
-    method: 'GET',
-    headers: getHeaders(true),
-  });
-
-  if (!response.ok) {
-    throw new Error('Failed to fetch donors');
-  }
-
-  return await response.json();
-};
+export const getDonorsViaAPI = () => fetchAllPages('/donors', {}, 'Failed to fetch donors');
 
 export const completeDonorRegistrationViaAPI = async (data) => {
   const response = await fetch(`${API_BASE}/donors/complete-registration`, {
@@ -870,18 +881,7 @@ export const completeDonorRegistrationViaAPI = async (data) => {
 
 // ===== RECIPIENTS API CALLS =====
 
-export const getRecipientsViaAPI = async () => {
-  const response = await fetch(`${API_BASE}/recipients`, {
-    method: 'GET',
-    headers: getHeaders(true),
-  });
-
-  if (!response.ok) {
-    throw new Error('Failed to fetch recipients');
-  }
-
-  return await response.json();
-};
+export const getRecipientsViaAPI = () => fetchAllPages('/recipients', {}, 'Failed to fetch recipients');
 
 export const completeRecipientRegistrationViaAPI = async (data) => {
   const response = await fetch(`${API_BASE}/recipients/complete-registration`, {
@@ -1363,6 +1363,63 @@ export const getGovernanceSettingsViaAPI = async (hospitalId = null) =>
 // Every change needs a written reason; it is kept in the change history.
 export const updateGovernanceSettingsViaAPI = async (rules, reason) =>
   governanceRequest('/settings', { method: 'PUT', body: { rules, reason }, fallback: 'Failed to save governance thresholds' });
+
+// ===== Module 12 — Public Portal (no sign-in) =====
+
+// Deliberately no Authorization header: the portal is public, and every figure
+// it returns has already been through the server's small-number suppression.
+// ---- Your own case (donor / recipient self-service) ------------------------
+
+// Throws an Error carrying the server's first validation message.
+const myCaseRequest = async (method, path, body) => {
+  const response = await fetch(`${API_BASE}${path}`, {
+    method,
+    headers: getHeaders(true),
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (response.status === 429) {
+    throw new Error('You have sent several updates in a short time. Please try again later, or call your hospital if it is urgent.');
+  }
+  if (!response.ok) {
+    const first = data.errors ? Object.values(data.errors).flat()[0] : null;
+    throw new Error(first || data.message || 'Something went wrong. Please try again.');
+  }
+  return data;
+};
+
+export const getMyCaseTimelineViaAPI = () => myCaseRequest('GET', '/me/case-timeline');
+export const updateMyDonorDecisionViaAPI = (changes) => myCaseRequest('PATCH', '/me/donor/decision', changes);
+export const withdrawMyDonorRegistrationViaAPI = (reason) => myCaseRequest('POST', '/me/donor/withdraw', reason ? { reason } : {});
+export const rejoinDonorRegisterViaAPI = () => myCaseRequest('POST', '/me/donor/rejoin', {});
+export const confirmMyContactDetailsViaAPI = () => myCaseRequest('POST', '/me/recipient/confirm-contact', {});
+export const updateMyNextOfKinViaAPI = (kin) => myCaseRequest('PATCH', '/me/donor/next-of-kin', kin);
+export const updateMyReadinessViaAPI = (items) => myCaseRequest('PATCH', '/me/recipient/readiness', { items });
+export const reportMyCaseChangeViaAPI = (change) => myCaseRequest('POST', '/me/recipient/report-change', change);
+export const getMyReportsViaAPI = () => myCaseRequest('GET', '/me/recipient/reports');
+export const resolveMyReportViaAPI = (id) => myCaseRequest('POST', `/me/recipient/reports/${id}/resolve`, {});
+
+// Hospital side of patient reports.
+export const getPatientReportsViaAPI = ({ status, patientId } = {}) => {
+  const q = new URLSearchParams();
+  if (status) q.set('status', status);
+  if (patientId) q.set('patient_id', patientId);
+  return myCaseRequest('GET', `/patient-reports${q.toString() ? `?${q}` : ''}`);
+};
+export const acknowledgePatientReportViaAPI = (id, reply) =>
+  myCaseRequest('POST', `/patient-reports/${id}/acknowledge`, reply ? { reply } : {});
+
+export const getPublicOverviewViaAPI = async () => {
+  const r = await fetch(`${API_BASE}/public/overview`, { headers: { Accept: 'application/json' } });
+  if (!r.ok) throw new Error('The public statistics could not be loaded. Please try again shortly.');
+  return await r.json();
+};
+
+// Reports are plain links: the browser downloads them with the server's filename.
+export const publicReportUrl = (name, params = {}) => {
+  const q = new URLSearchParams(params).toString();
+  return `${API_BASE}/public/reports/${name}.csv${q ? `?${q}` : ''}`;
+};
 
 // ===== Google OAuth =====
 

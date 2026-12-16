@@ -23,6 +23,7 @@ class RecipientProfile extends Model
         'account_type', 'patient_name', 'guardian_name',
         'guardian_relationship', 'guardian_cnic', 'guardian_phone',
         'lab_values', 'clinical_notes', 'case_updated_at', 'case_updated_by',
+        'contact_confirmed_at', 'readiness_checklist',
     ];
 
     protected function casts(): array
@@ -31,6 +32,8 @@ class RecipientProfile extends Model
             'urgency_score' => 'float',
             'comorbidity' => 'float',
             'case_updated_at' => 'datetime',
+            'contact_confirmed_at' => 'datetime',
+            'readiness_checklist' => 'array',
             'consent_signed' => 'boolean',
             'waiting_list_visibility' => 'boolean',
             'travel_ready' => 'boolean',

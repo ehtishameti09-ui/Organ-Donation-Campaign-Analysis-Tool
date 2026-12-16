@@ -22,7 +22,10 @@ class UserController extends Controller
     public function index(Request $request): JsonResponse
     {
         $authUser = $request->user();
-        $query = User::query()->with(['hospitalProfile', 'donorProfile', 'recipientProfile', 'clinicalProfile']);
+        $query = User::query()->with(array_merge(
+            ['hospitalProfile', 'donorProfile', 'recipientProfile', 'clinicalProfile'],
+            AuthController::LIST_RELATIONS,
+        ));
 
         // Role-based scoping
         if ($authUser->isHospital()) {
@@ -58,7 +61,7 @@ class UserController extends Controller
             });
         }
 
-        $users = $query->orderByDesc('created_at')->paginate($request->integer('per_page', 25));
+        $users = $query->orderByDesc('created_at')->paginate(self::perPage($request));
         $resource = app(AuthController::class);
         $users->getCollection()->transform(fn ($u) => $resource->userResource($u));
         return response()->json($users);
@@ -240,7 +243,7 @@ class UserController extends Controller
             'donationType'       => ['sometimes', Rule::in(['deceased', 'living', 'both'])],
             'familyInformed'     => ['sometimes', 'boolean'],
             'nextOfKin'          => ['sometimes', 'nullable', 'string', 'max:191', ...$this->ifChanged($request, 'nextOfKin', $user->donorProfile?->next_of_kin, new PersonName)],
-            'contactPreference'  => ['sometimes', 'nullable', 'string', 'max:30'],
+            'contactPreference'  => ['sometimes', 'nullable', Rule::in(['phone', 'email'])],
             'availableForUrgent' => ['sometimes', 'boolean'],
 
             // Recipient-profile fields — accepted as flat camelCase keys
@@ -330,6 +333,33 @@ class UserController extends Controller
             $hp->save();
             // Bust the cached hospital list so super admin sees the updated info immediately
             \Illuminate\Support\Facades\Cache::forget('hospitals:overview:v1');
+        }
+
+        // A patient's own clinical record is not edited through this general
+        // profile route. A donor changes their pledge through
+        // /me/donor/decision, which enforces what a living donor can give and
+        // tells their hospital. A recipient's organ is what allocation matches
+        // on, so after the case is submitted only the hospital changes it.
+        // Unchanged values pass, so a form that resends the whole profile works.
+        if ($actor->id === $user->id) {
+            $same = fn ($a, $b) => json_encode(array_map('strtolower', (array) $a)) === json_encode(array_map('strtolower', (array) $b));
+            if ($user->role === 'donor' && (
+                (array_key_exists('pledgedOrgans', $data) && !$same($data['pledgedOrgans'], $user->donorProfile?->pledged_organs ?? []))
+                || (array_key_exists('donationType', $data) && $data['donationType'] !== $user->donorProfile?->donation_type)
+            )) {
+                return response()->json([
+                    'message' => 'Change what you donate from your dashboard, under "My decision".',
+                    'errors' => ['pledgedOrgans' => ['Change what you donate from your dashboard, under "My decision".']],
+                ], 422);
+            }
+            if ($user->role === 'recipient' && array_key_exists('organNeeded', $data)
+                && strtolower((string) $data['organNeeded']) !== strtolower((string) $user->recipientProfile?->organ_needed)
+                && !in_array($user->status, ['registered', 'pending'], true)) {
+                return response()->json([
+                    'message' => 'Your hospital records the organ you need. Please contact them to change it.',
+                    'errors' => ['organNeeded' => ['Your hospital records the organ you need. Please contact them to change it.']],
+                ], 422);
+            }
         }
 
         // Donor profile preferences (camelCase → snake_case mapping)

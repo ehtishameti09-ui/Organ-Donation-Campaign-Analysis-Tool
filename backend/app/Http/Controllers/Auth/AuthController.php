@@ -438,7 +438,7 @@ class AuthController extends Controller
         if (!in_array($user->role, ['hospital', 'super_admin'], true)) {
             $parentHospitalId = $user->linked_hospital_id ?? $user->preferred_hospital_id;
             if ($parentHospitalId) {
-                $parent = User::with('hospitalProfile')->find($parentHospitalId);
+                $parent = $this->hospitalById($parentHospitalId);
                 if ($parent && $parent->hospitalProfile) {
                     $data['linkedHospitalName'] = $parent->hospitalProfile->hospital_name;
                 }
@@ -448,10 +448,21 @@ class AuthController extends Controller
         // The recipient/donor's chosen transplant centre (the hospital their case
         // was submitted to). Used on the registration report's "Assigned Hospital".
         if ($user->preferred_hospital_id) {
-            $pref = User::with('hospitalProfile')->find($user->preferred_hospital_id);
+            $pref = $this->hospitalById($user->preferred_hospital_id);
             if ($pref) {
                 $data['preferredHospitalName'] = $pref->hospitalProfile->hospital_name
                     ?? $pref->name;
+                // Contact card on the donor/recipient dashboard. Only the
+                // hospital's own public details - never a staff member's.
+                if (in_array($user->role, ['donor', 'recipient'], true)) {
+                    $data['preferredHospital'] = [
+                        'name'    => $data['preferredHospitalName'],
+                        'city'    => $pref->hospitalProfile?->city,
+                        'address' => $pref->hospitalProfile?->hospital_address,
+                        'phone'   => $pref->phone,
+                        'email'   => $pref->email,
+                    ];
+                }
             }
         }
 
@@ -462,6 +473,10 @@ class AuthController extends Controller
                 'donationType' => $user->donorProfile->donation_type,
                 'familyInformed' => $user->donorProfile->family_informed,
                 'nextOfKin' => $user->donorProfile->next_of_kin,
+                'nextOfKinRelationship' => $user->donorProfile->next_of_kin_relationship,
+                'nextOfKinPhone' => $user->donorProfile->next_of_kin_phone,
+                'contactPreference' => $user->donorProfile->contact_preference,
+                'availableForUrgent' => $user->donorProfile->available_for_urgent === null ? null : (bool) $user->donorProfile->available_for_urgent,
                 'verificationStatus' => $user->donorProfile->verification_status,
                 'caseStatus' => $user->donorProfile->case_status,
                 'consentSigned' => $user->donorProfile->consent_signed,
@@ -469,6 +484,8 @@ class AuthController extends Controller
                 'hospitalReviewNotes' => $user->donorProfile->rejection_reason,
                 'hospitalReviewDate' => optional($user->donorProfile->rejected_at)->toIso8601String(),
                 'rejectedBy' => $user->donorProfile->rejected_by,
+                'withdrawnAt' => optional($user->donorProfile->withdrawn_at)->toIso8601String(),
+                'withdrawalReason' => $user->donorProfile->withdrawal_reason,
             ]);
         }
 
@@ -501,6 +518,9 @@ class AuthController extends Controller
                 'guardianRelationship' => $user->recipientProfile->guardian_relationship,
                 'guardianCnic' => $user->recipientProfile->guardian_cnic,
                 'guardianPhone' => $user->recipientProfile->guardian_phone,
+                'contactConfirmedAt' => optional($user->recipientProfile->contact_confirmed_at)->toIso8601String(),
+                'readinessChecklist' => (object) ($user->recipientProfile->readiness_checklist ?? []),
+                'travelReady' => (bool) $user->recipientProfile->travel_ready,
             ]);
         }
 
@@ -542,6 +562,27 @@ class AuthController extends Controller
 
         return $data;
     }
+
+    /**
+     * A hospital and its profile, looked up once per controller instance. A
+     * list of 2,000 donors shares a few dozen hospitals, so this turns
+     * thousands of queries into a handful. Use one instance for the whole list.
+     */
+    private array $hospitalCache = [];
+
+    private function hospitalById(int $id): ?User
+    {
+        if (!array_key_exists($id, $this->hospitalCache)) {
+            $this->hospitalCache[$id] = User::with('hospitalProfile')->find($id);
+        }
+        return $this->hospitalCache[$id];
+    }
+
+    /**
+     * Relations userResource() reads, for eager loading on list endpoints so
+     * each row costs no extra queries.
+     */
+    public const LIST_RELATIONS = ['roles.permissions', 'permissions'];
 
     /** Convert snake_case array keys to camelCase so the frontend can read fields consistently. */
     private function camelizeKeys(?array $arr): ?array

@@ -41,8 +41,9 @@ const UserManagement = ({ currentUser }) => {
   useEffect(() => {
     loadUsers();
     loadAppeals();
-    // Auto-refresh every 20s and on tab focus so new registrations / status changes appear live
-    const intervalId = setInterval(() => { loadUsers(); loadAppeals(); }, 20000);
+    // Auto-refresh every minute (skipped while the tab is hidden) and on tab
+    // focus, so new registrations / status changes appear without reloading.
+    const intervalId = setInterval(() => { if (!document.hidden) { loadUsers(); loadAppeals(); } }, 60000);
     const onFocus = () => { loadUsers(); loadAppeals(); };
     window.addEventListener('focus', onFocus);
     return () => {

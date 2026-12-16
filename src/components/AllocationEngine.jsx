@@ -17,6 +17,15 @@ import { firstTextError } from '../utils/validation';
 import { ORGAN_GROUPS, formatOrgan } from '../utils/organs';
 import HelpPanel from './HelpPanel';
 import Pagination, { usePagination } from './Pagination';
+import { AvailabilityFlags } from './PatientUpdates';
+
+/** Shown before a decision when the patient has reported being unavailable. */
+const AvailabilityWarning = ({ flags }) => (flags && flags.length ? (
+  <div role="note" style={{ padding: '10px 12px', background: 'var(--warning-light)', borderLeft: '3px solid var(--warning)', borderRadius: '6px', marginBottom: '12px', fontSize: '12.5px', color: 'var(--text1)' }}>
+    <strong>The patient has told the hospital:</strong> {flags.map(f => f.label).join('; ')}.
+    <div style={{ color: 'var(--text2)', marginTop: '2px' }}>Please check they can be reached and are fit to come in before confirming. This does not change the score.</div>
+  </div>
+) : null);
 
 /**
  * How to name a candidate.
@@ -353,6 +362,7 @@ const RunTab = ({ donors, policies, onRunComplete }) => {
                         <div style={{ fontSize: '11px', color: 'var(--text3)' }}>
                           Age {r.age ?? '—'} · {r.days_on_waitlist}d waitlist
                         </div>
+                        <AvailabilityFlags flags={r.availability_flags} style={{ marginBottom: '2px' }} />
                         <div style={{ fontSize: '10.5px', color: 'var(--text2)' }}>
                           🏥 {r.hospital_name || '—'}
                           {r.distance_km != null && <span style={{ color: 'var(--text3)' }}> · {r.distance_km.toFixed(1)} km</span>}
@@ -441,6 +451,7 @@ const DecisionModal = ({ target, runId, overrideReason, setOverrideReason, submi
               Rank #{target.rank} · Final score {target.final_score} · {target.blood_type} · {target.organ_needed}
             </div>
           </div>
+          <AvailabilityWarning flags={target.availability_flags} />
 
           {isOverride && (
             <>
@@ -978,6 +989,10 @@ const AutoMatchTab = ({ onAction }) => {
   useEffect(() => { load(page); }, [page]);
 
   const handleConfirm = async (donorUserId, organ, recipient) => {
+    const flags = recipient.availability_flags || [];
+    if (flags.length && !window.confirm(
+      `${candidateLabel(recipient)} has told the hospital: ${flags.map(f => f.label).join('; ')}.\n\nConfirm this match anyway? Please make sure they can be reached and are fit to come in.`
+    )) return;
     setSubmitting(true);
     try {
       await createAllocationDecisionViaAPI({
@@ -1144,6 +1159,7 @@ const AutoMatchTab = ({ onAction }) => {
                                 <span style={{ color: 'var(--text3)', marginLeft: '6px' }}>· 📍 {m.top_match.distance_km.toFixed(1)} km from your hospital</span>
                               )}
                             </div>
+                            <AvailabilityFlags flags={m.top_match.availability_flags} />
                             <div style={{ marginTop: '4px' }}>
                               <ScoreBreakdown breakdown={m.top_match.score_breakdown} />
                             </div>
@@ -1222,6 +1238,7 @@ const AutoMatchTab = ({ onAction }) => {
                   <span style={{ color: 'var(--text3)' }}> · score {decisionTarget.recipient.final_score} · rank #{decisionTarget.recipient.rank}</span>
                 </div>
               </div>
+              {decisionTarget.mode !== 'reject' && <AvailabilityWarning flags={decisionTarget.recipient.availability_flags} />}
 
               <div style={{
                 padding: '10px 12px', background: '#fff8e6', border: '1px solid #f0c14b',

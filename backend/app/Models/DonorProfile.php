@@ -18,6 +18,7 @@ class DonorProfile extends Model
         'contact_preference', 'available_for_urgent',
         'document_statuses', 'documents_resubmitted', 'resubmission_date',
         'rejected_by', 'rejection_reason', 'rejected_at',
+        'withdrawn_at', 'withdrawal_reason', 'next_of_kin_relationship', 'next_of_kin_phone',
     ];
 
     protected function casts(): array
@@ -35,6 +36,7 @@ class DonorProfile extends Model
             'submission_date' => 'datetime',
             'resubmission_date' => 'datetime',
             'rejected_at' => 'datetime',
+            'withdrawn_at' => 'datetime',
         ];
     }
 

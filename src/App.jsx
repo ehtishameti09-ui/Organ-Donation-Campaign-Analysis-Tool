@@ -24,6 +24,9 @@ const OrganLifecycle     = lazy(() => import('./components/OrganLifecycle'));
 const SurgerySchedule    = lazy(() => import('./components/SurgerySchedule'));
 const OutcomeAnalytics   = lazy(() => import('./components/OutcomeAnalytics'));
 const GovernanceAlerts   = lazy(() => import('./components/GovernanceAlerts'));
+const PublicPortal       = lazy(() => import('./components/PublicPortal'));
+// Roles that see the Public Portal as a page in the sidebar.
+const PORTAL_IN_NAV = ['super_admin', 'admin', 'auditor'];
 const AdminRequests      = lazy(() => import('./components/AdminRequests'));
 const HospitalRegistrationForm = lazy(() => import('./components/HospitalRegistrationForm'));
 const VerifyEmail = lazy(() => import('./components/VerifyEmail'));
@@ -54,7 +57,9 @@ const PageLoader = () => (
 function App() {
   const [currentUser, setCurrentUser] = useState(null);
   const [currentPage, setCurrentPage] = useState('dashboard');
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  // On a phone the full sidebar leaves no room for the page, so start with icons only.
+  const isNarrow = () => typeof window !== 'undefined' && window.innerWidth <= 768;
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(isNarrow);
   const [showRegister, setShowRegister] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
   const [settingsTab, setSettingsTab] = useState(null);
@@ -92,7 +97,12 @@ function App() {
     // http://localhost:3000/#donors or /#register) and replace the current
     // entry so the browser's back stack starts from a known state.
     const initialFromHash = window.location.hash.replace(/^#/, '');
-    const initialPage = initialFromHash && initialFromHash !== 'register' ? initialFromHash : 'dashboard';
+    // A visitor with no session and no deep link lands on the public portal
+    // (Module 12); everyone else lands where they did before.
+    const noSession = !localStorage.getItem('odcat_token') && !OAUTH_SEARCH;
+    const initialPage = initialFromHash && initialFromHash !== 'register'
+      ? initialFromHash
+      : (!initialFromHash && noSession ? 'portal' : 'dashboard');
     if (initialPage !== 'dashboard') setCurrentPage(initialPage);
     if (initialFromHash === 'register') setShowRegister(true);
 
@@ -117,7 +127,7 @@ function App() {
       window.history.replaceState(
         { page: initialPage, settingsTab: null, showRegister: false },
         '',
-        window.location.pathname + (initialFromHash ? `#${initialFromHash}` : '')
+        window.location.pathname + (initialFromHash ? `#${initialFromHash}` : (initialPage === 'portal' ? '#portal' : ''))
       );
     }
     return () => window.removeEventListener('popstate', handlePopState);
@@ -268,7 +278,11 @@ function App() {
     // Show cached user immediately for instant UI, then validate token in background
     setCurrentUser(cached);
     getMeViaAPI()
-      .then(fresh => setCurrentUser(fresh))
+      .then(fresh => {
+        setCurrentUser(fresh);
+        // Keep the cache current too, or the next reload starts from stale data.
+        localStorage.setItem('odcat_current', JSON.stringify(fresh));
+      })
       .catch(() => {
         // Token expired or revoked — clear everything and show login
         localStorage.removeItem('odcat_token');
@@ -365,6 +379,7 @@ function App() {
     window.history.pushState({ page, settingsTab: newTab }, '', url);
     setCurrentPage(page);
     setSettingsTab(newTab);
+    if (isNarrow()) setSidebarCollapsed(true);
     refreshCurrentUser();
   };
 
@@ -404,6 +419,38 @@ function App() {
     );
   }
 
+  // Module 12 — the public portal, the front door for visitors.
+  const openPortal = () => {
+    window.history.pushState({ page: 'portal', settingsTab: null, showRegister: false }, '', window.location.pathname + '#portal');
+    setCurrentPage('portal');
+  };
+  const openSignIn = () => {
+    window.history.pushState({ page: 'dashboard', settingsTab: null, showRegister: false }, '', window.location.pathname + '#dashboard');
+    setCurrentPage('dashboard');
+  };
+  // Straight to the donor sign-up step: Register reads its step and account
+  // type from this history entry, and Back returns to the portal.
+  const registerAsDonor = () => {
+    window.history.pushState({
+      page: 'portal', settingsTab: null,
+      showRegister: true, regStep: 2, regAccountType: 'donor',
+    }, '', window.location.pathname + '#register');
+    setShowRegister(true);
+  };
+
+  if (!currentUser && currentPage === 'portal') {
+    return (
+      <>
+        <div id="toast-container" className="toast-container"></div>
+        <ErrorBoundary resetKey="portal">
+          <Suspense fallback={<PageLoader />}>
+            <PublicPortal onSignIn={openSignIn} onRegisterDonor={registerAsDonor} />
+          </Suspense>
+        </ErrorBoundary>
+      </>
+    );
+  }
+
   if (!currentUser) {
     return (
       <>
@@ -412,6 +459,7 @@ function App() {
           <Login
             onLoginSuccess={handleLoginSuccess}
             onCreateAccount={goToRegisterScreen}
+            onOpenPortal={openPortal}
           />
         </ErrorBoundary>
       </>
@@ -426,7 +474,8 @@ function App() {
 
     if (currentUser.role === 'super_admin') {
       items.push({ id: 'users', label: 'Hospital Registrations', icon: 'users' });
-      items.push({ id: 'admin-requests', label: 'Admin Management', icon: 'inbox' });
+      // The super admin decides on requests; each hospital manages its own admins.
+      items.push({ id: 'admin-requests', label: 'Admin Requests', icon: 'inbox' });
       // Read-only oversight across every hospital's board (Module 7.4 comparison).
       items.push({ id: 'approvals', label: 'Approval Board', icon: 'checkCircle' });
       items.push({ id: 'organs', label: 'Organ Lifecycle', icon: 'snowflake' });
@@ -487,6 +536,13 @@ function App() {
       items.push({ id: 'surgery', label: 'Surgery Schedule', icon: 'calendar' });
       items.push({ id: 'outcomes', label: 'Post-Transplant Outcomes', icon: 'activity' });
       if (currentUser.linkedHospitalId) items.push({ id: 'governance', label: 'Governance Alerts', icon: 'bell' });
+    }
+
+    // Module 12 — what the public sees. A working page only for the roles
+    // that answer for what is published; everyone else reaches it from the
+    // "View public site" link under their name.
+    if (PORTAL_IN_NAV.includes(currentUser.role)) {
+      items.push({ id: 'portal', label: 'Public Portal', icon: 'globe' });
     }
 
     // Settings for all users
@@ -559,7 +615,7 @@ function App() {
   const renderPage = () => {
     // Pages built once, kept in the DOM (display: none when inactive)
     const keepMountedPages = [
-      { id: 'dashboard',       el: <Dashboard user={currentUser} onNavigate={navigateTo} /> },
+      { id: 'dashboard',       el: <Dashboard user={currentUser} onNavigate={navigateTo} onUserUpdated={refreshCurrentUser} /> },
       { id: 'users',           el: <UserManagement currentUser={currentUser} onUserUpdated={refreshCurrentUser} /> },
       { id: 'donors',          el: <DonorManagement currentUser={currentUser} /> },
       { id: 'recipients',      el: <RecipientManagement currentUser={currentUser} /> },
@@ -576,6 +632,7 @@ function App() {
       { id: 'surgery',         el: <SurgerySchedule currentUser={currentUser} /> },
       { id: 'outcomes',        el: <OutcomeAnalytics currentUser={currentUser} /> },
       { id: 'governance',      el: <GovernanceAlerts currentUser={currentUser} /> },
+      { id: 'portal',          el: <PublicPortal embedded /> },
     ];
 
     // Settings + Wizard remount per session (have state tied to context like settingsTab / wizard mode) — render only when active
@@ -636,7 +693,7 @@ function App() {
         {transientPage}
         {/* Fallback: if the active page is something not in our keep-mounted list and not transient, show Dashboard */}
         {!keepMountedPages.some(p => p.id === currentPage) && !transientPage && (
-          <Dashboard user={currentUser} onNavigate={navigateTo} />
+          <Dashboard user={currentUser} onNavigate={navigateTo} onUserUpdated={refreshCurrentUser} />
         )}
       </>
     );
@@ -644,7 +701,14 @@ function App() {
 
   const getPageInfo = () => {
     const pages = {
-      dashboard: { title: 'Dashboard', sub: 'Monitor system performance and key metrics' },
+      dashboard: {
+        title: 'Dashboard',
+        sub: currentUser.role === 'donor'
+          ? 'Your donor registration, your decision, and its history'
+          : currentUser.role === 'recipient'
+            ? 'Your case, your hospital, and what happens next'
+            : 'Monitor system performance and key metrics',
+      },
       users: { title: 'User Management', sub: 'Manage accounts, roles, and permissions' },
       employees: { title: 'Employee Management', sub: 'Manage staff accounts and roles' },
       donors: { title: 'Donor Management', sub: 'Verify donor registrations and review documents' },
@@ -668,9 +732,12 @@ function App() {
           ? 'Network-wide oversight alerts; each hospital sets its own clinical limits'
           : 'Oversight alerts for your hospital, kept on record until acknowledged',
       },
+      portal:     { title: 'Public Portal', sub: 'What the public sees: network totals only, small groups hidden' },
       organs:     { title: 'Organ Lifecycle & Cold Chain', sub: 'Live cold ischemia monitoring, utilization analytics, and per-organ timelines' },
       approvals:  { title: 'Approval Board', sub: 'Checklist-gated, sequential sign-off between allocation and transplant' },
-      'admin-requests': { title: 'Admin Management', sub: 'Request, review, and manage hospital admin accounts.' },
+      'admin-requests': currentUser?.role === 'super_admin'
+        ? { title: 'Admin Requests', sub: "Approve or reject hospitals' requests for admin accounts." }
+        : { title: 'Admin Management', sub: 'Request new admin accounts and manage your existing admins.' },
       settings: { title: 'Account Settings', sub: 'Update your profile and preferences' },
       'complete-registration': { title: 'Complete Registration', sub: 'Sign the consent form, submit clinical info, and upload documents' },
       'complete-hospital-registration': { title: 'Complete Hospital Registration', sub: 'Provide hospital details for super admin review' },
@@ -754,6 +821,13 @@ function App() {
                   <div className="user-role" style={{ color: 'var(--primary)', marginTop: '2px' }}>
                     🏥 {currentUser.linkedHospitalName || currentUser.hospitalName}
                   </div>
+                )}
+                {!PORTAL_IN_NAV.includes(currentUser.role) && (
+                  <a href="#portal" className="user-role public-site-link"
+                    onClick={(e) => { e.preventDefault(); navigateTo('portal'); }}
+                    style={{ display: 'inline-block', marginTop: '4px', color: 'var(--primary)', fontWeight: 600, textDecoration: 'none', textTransform: 'none' }}>
+                    View public site ›
+                  </a>
                 )}
               </div>
               <button className="logout-btn" onClick={handleLogout} title="Sign Out">
@@ -873,6 +947,7 @@ const getNavIcon = (iconName) => {
     calendar: <><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></>,
     snowflake: <><line x1="12" y1="2" x2="12" y2="22"/><line x1="3" y1="7" x2="21" y2="17"/><line x1="21" y1="7" x2="3" y2="17"/><polyline points="9 4 12 7 15 4"/><polyline points="9 20 12 17 15 20"/></>,
     bell: <><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></>,
+    globe: <><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></>,
     checkCircle: <><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></>,
     settings: <><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></>,
   };
