@@ -110,3 +110,10 @@ services:
       # ~15 minutes idle. Set to "false" if you drive them by external cron.
       - key: RUN_SCHEDULER
         value: "true"
+
+      # The ODCAT dataset (40 hospitals, 2,200 donors, 2,200 recipients) is
+      # switched on from the dashboard, not here, so a blueprint sync never
+      # resets it: Environment -> Add variable IMPORT_DATASET = true (safe to
+      # leave on; a restart adds nothing). To take it out, add
+      # REMOVE_DATASET = true for one restart, then delete it.
+      # See docker/entrypoint.sh and DEPLOYMENT.md.

@@ -147,6 +147,37 @@ Now open the Vercel URL and sign in.
 
 ---
 
+## Step 5 — Load the ODCAT dataset (optional)
+
+The live database starts with the demo accounts only. The ODCAT dataset — 40
+hospitals, 2,200 donors and 2,200 recipients, all made-up people — is loaded by
+flipping a switch, because Render's free plan has no terminal to type commands in.
+
+**To load it:**
+
+1. Render → **odcat-api** → **Environment** → **Add Environment Variable**.
+2. Key `IMPORT_DATASET`, value `true` → **Save changes**. Render restarts the backend.
+3. Open the **Logs** tab. Within a minute or so of the restart you should see
+   `importing the ODCAT dataset in the background`, then a table ending
+   `Done in …s`. The site keeps working while it runs.
+
+It is safe to leave the switch on: on later restarts the import sees everything
+is already there and adds nothing.
+
+Log in to a dataset account to check it, for example `hsp-001@odcat-dataset.test`
+/ `Hospital@123` (hospital), `dnr-00001@odcat-dataset.test` / `Donor@123`, or
+`rcp-00001@odcat-dataset.test` / `Recipient@123`.
+
+**To take it out again:**
+
+1. Change `IMPORT_DATASET` to `false`, and add `REMOVE_DATASET` = `true`. Save.
+2. After the restart, the logs show `Removed the "odcat_dataset" import.` Only the
+   dataset's own accounts, and anything made from them, are deleted.
+3. Delete the `REMOVE_DATASET` variable (or set it to `false`), so the next
+   restart does not try to remove it again.
+
+---
+
 ## Google sign-in (optional)
 
 Skip this and the "Continue with Google" button hides itself automatically.

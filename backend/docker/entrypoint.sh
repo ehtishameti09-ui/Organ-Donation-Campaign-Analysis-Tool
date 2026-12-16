@@ -69,5 +69,25 @@ if [ "${RUN_SCHEDULER:-true}" = "true" ]; then
   php artisan schedule:work >/dev/stdout 2>&1 &
 fi
 
+# ---------------------------------------------------------------- dataset
+# The free plan has no shell, so the ODCAT dataset is loaded or removed by a
+# switch in the host's environment settings instead of a typed command.
+#
+#   IMPORT_DATASET=true  load it. Safe to leave on: rows already imported are
+#                        skipped, so later restarts add nothing.
+#   REMOVE_DATASET=true  take it out again (and skip the import). Turn it back
+#                        off afterwards.
+#
+# Both run in the background so the site starts serving straight away; the
+# import commits in one transaction, so an interrupted run leaves nothing
+# behind and simply runs again on the next start.
+if [ "${REMOVE_DATASET:-false}" = "true" ]; then
+  echo "[entrypoint] REMOVE_DATASET=true: removing the ODCAT dataset in the background"
+  php artisan dataset:remove --force --no-ansi >/dev/stdout 2>&1 &
+elif [ "${IMPORT_DATASET:-false}" = "true" ]; then
+  echo "[entrypoint] IMPORT_DATASET=true: importing the ODCAT dataset in the background"
+  php artisan dataset:import --no-ansi >/dev/stdout 2>&1 &
+fi
+
 echo "[entrypoint] handing over to Apache"
 exec apache2-foreground

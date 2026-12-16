@@ -23,12 +23,16 @@ use Spatie\Permission\PermissionRegistrar;
  * - A name that someone in the system already has is replaced by another
  *   name with the same surname; the change is kept in the record's payload.
  * - No mail or notifications are sent: rows are written directly.
+ * - Rows are written in batches, a few hundred statements in all, so it is
+ *   quick even against a database in another region (e.g. a hosted MySQL).
+ * - Everything is one transaction: an interrupted run leaves nothing behind.
  *
  * Undo with: php artisan dataset:remove
  */
 class ImportDataset extends Command
 {
     public const DATASET = 'odcat_dataset';
+    private const BATCH = 250;
 
     protected $signature = 'dataset:import
         {path? : Folder holding hospitals.csv, donors.csv and recipients.csv (default: database/data/odcat_dataset)}
@@ -36,10 +40,12 @@ class ImportDataset extends Command
 
     protected $description = 'Import the ODCAT dataset (40 hospitals, 2,200 donors, 2,200 recipients); undo with dataset:remove';
 
-    /** Names already in use, lower-cased: everyone in the system plus every name in the dataset. */
+    /** Names already in use, lower-cased: everyone in the system plus names given out by this run. */
     private array $taken = [];
     /** Dataset names nobody in the system has; a replacement name must not take one. */
     private array $reservedFree = [];
+    /** Accounts KidneyDatasetSeeder made: lower-cased email => [id, role]. */
+    private array $kidneySeeded = [];
     /** HSP-001 => users.id */
     private array $hospitalIds = [];
     private array $hospitalNames = [];
@@ -47,6 +53,11 @@ class ImportDataset extends Command
     private array $passwords = [];
     private array $counts = [];
     private int $renamed = 0;
+
+    /** Users waiting to be inserted: email => [row, callback(int $id)]. */
+    private array $pendingUsers = [];
+    /** Rows waiting to be inserted, by table. */
+    private array $buffer = [];
 
     public function handle(): int
     {
@@ -76,22 +87,24 @@ class ImportDataset extends Command
             ->pluck('user_id', 'dataset_id')->all();
         foreach ($files['hospitals'] as $h) $this->hospitalNames[$h['hospital_id']] = $h['hospital_name'];
 
+        $todo = fn (string $f, string $key) => array_values(array_filter($files[$f], fn ($r) => !isset($done[$r[$key]])));
         $started = microtime(true);
-        DB::transaction(function () use ($files, $done) {
-            foreach ($files['hospitals'] as $row) {
-                if (!isset($done[$row['hospital_id']])) $this->importHospital($row);
-            }
-            $bar = $this->output->createProgressBar(count($files['donors']) + count($files['recipients']));
-            foreach ($files['donors'] as $row) {
-                if (!isset($done[$row['donor_id']])) $this->importDonor($row);
-                $bar->advance();
-            }
-            foreach ($files['recipients'] as $row) {
-                if (!isset($done[$row['recipient_id']])) $this->importRecipient($row);
-                $bar->advance();
-            }
-            $bar->finish();
-            $this->newLine();
+
+        DB::transaction(function () use ($todo) {
+            // Hospitals first: donors and recipients point at their ids.
+            foreach ($todo('hospitals', 'hospital_id') as $row) $this->queueHospital($row);
+            $this->flushUsers();
+            $this->line('  hospitals written');
+
+            foreach ($todo('donors', 'donor_id') as $row) $this->queueDonor($row);
+            $this->flushUsers();
+            $this->line('  donors written');
+
+            foreach ($todo('recipients', 'recipient_id') as $row) $this->queueRecipient($row);
+            $this->flushUsers();
+            $this->line('  recipients written');
+
+            $this->flushBuffer();
         });
 
         $this->forgetCaches();
@@ -106,44 +119,36 @@ class ImportDataset extends Command
 
     // ------------------------------------------------------------------
 
-    private function importHospital(array $r): void
+    private function queueHospital(array $r): void
     {
         $at = now();
-        $id = DB::table('users')->insertGetId([
-            'unique_id'             => $r['hospital_id'],
-            'name'                  => $r['hospital_name'],
-            'email'                 => strtolower($r['email']),
-            'password'              => $this->password('Hospital@123'),
-            'role'                  => 'hospital',
-            'status'                => 'approved',
-            'registration_type'     => 'user_self',
-            'registration_complete' => true,
-            'email_verified_at'     => $at,
-            'created_at'            => $at,
-            'updated_at'            => $at,
-        ]);
-        DB::table('hospital_profiles')->insert([
-            'user_id'             => $id,
-            'hospital_name'       => $r['hospital_name'],
-            'registration_number' => $r['registration_number'],
-            'license_number'      => $r['license_number'],
-            'hospital_address'    => $r['hospital_address'],
-            'latitude'            => $r['latitude'] !== '' ? $r['latitude'] : null,
-            'longitude'           => $r['longitude'] !== '' ? $r['longitude'] : null,
-            'city_type'           => in_array($r['city_type'], ['urban', 'rural'], true) ? $r['city_type'] : 'urban',
-            'city'                => $r['city'],
-            'contact_person'      => $r['contact_person'] ?: null,
-            'approved_by'         => $this->superAdminId(),
-            'approved_at'         => $at,
-            'created_at'          => $at,
-            'updated_at'          => $at,
-        ]);
-        $this->assignRole($id, 'hospital');
-        $this->hospitalIds[$r['hospital_id']] = $id;
-        $this->record('hospital', $r['hospital_id'], $r, $id, 'created');
+        $user = $this->userRow($r['hospital_id'], $r['hospital_name'], $r['email'], 'hospital', 'approved',
+            $this->password('Hospital@123'), null, $at);
+
+        $this->queueUser($user, function (int $id) use ($r, $at) {
+            $this->buffer['hospital_profiles'][] = [
+                'user_id'             => $id,
+                'hospital_name'       => $r['hospital_name'],
+                'registration_number' => $r['registration_number'],
+                'license_number'      => $r['license_number'],
+                'hospital_address'    => $r['hospital_address'],
+                'latitude'            => $r['latitude'] !== '' ? $r['latitude'] : null,
+                'longitude'           => $r['longitude'] !== '' ? $r['longitude'] : null,
+                'city_type'           => in_array($r['city_type'], ['urban', 'rural'], true) ? $r['city_type'] : 'urban',
+                'city'                => $r['city'],
+                'contact_person'      => $r['contact_person'] ?: null,
+                'approved_by'         => $this->superAdminId(),
+                'approved_at'         => $at,
+                'created_at'          => $at,
+                'updated_at'          => $at,
+            ];
+            $this->assignRole($id, 'hospital');
+            $this->hospitalIds[$r['hospital_id']] = $id;
+            $this->record('hospital', $r['hospital_id'], $r, $id, 'created');
+        });
     }
 
-    private function importDonor(array $r): void
+    private function queueDonor(array $r): void
     {
         if ($linked = $this->alreadyLoaded('donor', $r)) {
             $this->record('donor', $r['donor_id'], $r, $linked, 'linked');
@@ -156,33 +161,37 @@ class ImportDataset extends Command
         $inactive = $r['donor_status'] === 'inactive';
         $familyInformed = strtolower($r['family_informed']) === 'yes';
 
-        $id = $this->insertUser($r, $name, 'donor', $approved ? 'approved' : 'submitted', $this->password('Donor@123'), $registered);
-        DB::table('donor_profiles')->insert([
-            'user_id'             => $id,
-            'blood_type'          => $r['blood_type'],
-            'pledged_organs'      => json_encode(array_values(array_filter(explode(';', $r['pledged_organs'])))),
-            'donation_type'       => $r['donation_type'],
-            'family_informed'     => $familyInformed,
-            'family_notified'     => $familyInformed,
-            'verification_status' => $r['verification_status'],
-            'case_status'         => $r['case_status'],
-            // The website has no "inactive" donor; a withdrawn pledge is the
-            // same thing to it (kept out of matching, visible to the hospital).
-            'withdrawn_at'        => $inactive ? $registered : null,
-            'withdrawal_reason'   => $inactive ? 'Marked inactive in the source registry.' : null,
-            'consent_signed'      => true,
-            'consent_date'        => $registered,
-            'submission_date'     => $registered,
-            'donation_consent'    => true,
-            'created_at'          => $registered,
-            'updated_at'          => now(),
-        ]);
-        $this->insertClinical($id, $r['cnic'], $r['dob'], $r['gender'], $r['address'], $registered);
-        $this->assignRole($id, 'donor');
-        $this->record('donor', $r['donor_id'], $r, $id, 'created', $notes);
+        $user = $this->userRow($r['donor_id'], $name, $r['email'], 'donor', $approved ? 'approved' : 'submitted',
+            $this->password('Donor@123'), $r['preferred_hospital_id'] ?? null, $registered);
+
+        $this->queueUser($user, function (int $id) use ($r, $registered, $inactive, $familyInformed, $notes) {
+            $this->buffer['donor_profiles'][] = [
+                'user_id'             => $id,
+                'blood_type'          => $r['blood_type'],
+                'pledged_organs'      => json_encode(array_values(array_filter(explode(';', $r['pledged_organs'])))),
+                'donation_type'       => $r['donation_type'],
+                'family_informed'     => $familyInformed,
+                'family_notified'     => $familyInformed,
+                'verification_status' => $r['verification_status'],
+                'case_status'         => $r['case_status'],
+                // The website has no "inactive" donor; a withdrawn pledge is the
+                // same thing to it (kept out of matching, visible to the hospital).
+                'withdrawn_at'        => $inactive ? $registered : null,
+                'withdrawal_reason'   => $inactive ? 'Marked inactive in the source registry.' : null,
+                'consent_signed'      => true,
+                'consent_date'        => $registered,
+                'submission_date'     => $registered,
+                'donation_consent'    => true,
+                'created_at'          => $registered,
+                'updated_at'          => now(),
+            ];
+            $this->clinical($id, $r['cnic'], $r['dob'], $r['gender'], $r['address'], $registered);
+            $this->assignRole($id, 'donor');
+            $this->record('donor', $r['donor_id'], $r, $id, 'created', $notes);
+        });
     }
 
-    private function importRecipient(array $r): void
+    private function queueRecipient(array $r): void
     {
         if ($linked = $this->alreadyLoaded('recipient', $r)) {
             $this->record('recipient', $r['recipient_id'], $r, $linked, 'linked');
@@ -190,9 +199,7 @@ class ImportDataset extends Command
         }
 
         $guardian = $r['account_type'] === 'guardian';
-        $notes = [];
-        [$patientName, $n1] = $this->uniqueName($r['full_name'], $r['gender'], $r['recipient_id']);
-        $notes = array_merge($notes, $n1);
+        [$patientName, $notes] = $this->uniqueName($r['full_name'], $r['gender'], $r['recipient_id']);
         $accountName = $patientName;
         if ($guardian) {
             [$accountName, $n2] = $this->uniqueName($r['guardian_name'], PakistaniNames::genderOf($r['guardian_name']), $r['recipient_id'] . '-guardian');
@@ -207,52 +214,55 @@ class ImportDataset extends Command
             $r['bmi'] !== '' ? "BMI: {$r['bmi']}" : null,
         ]);
 
-        $id = $this->insertUser($r, $accountName, 'recipient', $approved ? 'approved' : 'submitted', $this->password('Recipient@123'), $registered);
-        DB::table('recipient_profiles')->insert([
-            'user_id'               => $id,
-            'account_type'          => $guardian ? 'guardian' : 'personal',
-            'patient_name'          => $guardian ? $patientName : null,
-            'guardian_name'         => $guardian ? $accountName : null,
-            'guardian_relationship' => $guardian ? ($r['guardian_relationship'] ?: null) : null,
-            'guardian_cnic'         => $guardian ? ($r['guardian_cnic'] ?: null) : null,
-            'blood_type'            => $r['blood_type'],
-            'organ_needed'          => $r['organ_needed'],
-            'diagnosis'             => $r['diagnosis'],
-            'lab_values'            => $labs ? implode(' · ', $labs) : null,
-            'urgency_score'         => $r['urgency_score'],
-            'comorbidity'           => $r['comorbidity'],
-            'survival_estimate'     => $r['survival_estimate'],
-            'current_hospital'      => $this->hospitalNames[$r['hospital_id']] ?? null,
-            'days_on_waitlist'      => (int) $r['days_on_waitlist'],
-            'verification_status'   => $r['verification_status'],
-            'case_status'           => $r['case_status'],
-            'rejection_reason'      => $removed ? 'Removed from the waiting list in the source registry.' : null,
-            'rejected_at'           => $removed ? $registered : null,
-            'urgency_self'          => in_array($r['urgency_self'], ['low', 'moderate', 'high'], true) ? $r['urgency_self'] : 'moderate',
-            'consent_signed'        => true,
-            'consent_date'          => $registered,
-            'submission_date'       => $registered,
-            'created_at'            => $registered,
-            'updated_at'            => now(),
-        ]);
-        // A guardian account's clinical record is the child's; children have no CNIC.
-        $this->insertClinical($id, $guardian ? '' : $r['cnic'], $r['dob'], $r['gender'], null, $registered);
-        $this->assignRole($id, 'recipient');
-        $this->record('recipient', $r['recipient_id'], $r, $id, 'created', $notes);
+        $user = $this->userRow($r['recipient_id'], $accountName, $r['email'], 'recipient', $approved ? 'approved' : 'submitted',
+            $this->password('Recipient@123'), $r['hospital_id'] ?? null, $registered);
+
+        $this->queueUser($user, function (int $id) use ($r, $guardian, $patientName, $accountName, $registered, $removed, $labs, $notes) {
+            $this->buffer['recipient_profiles'][] = [
+                'user_id'               => $id,
+                'account_type'          => $guardian ? 'guardian' : 'personal',
+                'patient_name'          => $guardian ? $patientName : null,
+                'guardian_name'         => $guardian ? $accountName : null,
+                'guardian_relationship' => $guardian ? ($r['guardian_relationship'] ?: null) : null,
+                'guardian_cnic'         => $guardian ? ($r['guardian_cnic'] ?: null) : null,
+                'blood_type'            => $r['blood_type'],
+                'organ_needed'          => $r['organ_needed'],
+                'diagnosis'             => $r['diagnosis'],
+                'lab_values'            => $labs ? implode(' · ', $labs) : null,
+                'urgency_score'         => $r['urgency_score'],
+                'comorbidity'           => $r['comorbidity'],
+                'survival_estimate'     => $r['survival_estimate'],
+                'current_hospital'      => $this->hospitalNames[$r['hospital_id']] ?? null,
+                'days_on_waitlist'      => (int) $r['days_on_waitlist'],
+                'verification_status'   => $r['verification_status'],
+                'case_status'           => $r['case_status'],
+                'rejection_reason'      => $removed ? 'Removed from the waiting list in the source registry.' : null,
+                'rejected_at'           => $removed ? $registered : null,
+                'urgency_self'          => in_array($r['urgency_self'], ['low', 'moderate', 'high'], true) ? $r['urgency_self'] : 'moderate',
+                'consent_signed'        => true,
+                'consent_date'          => $registered,
+                'submission_date'       => $registered,
+                'created_at'            => $registered,
+                'updated_at'            => now(),
+            ];
+            // A guardian account's clinical record is the child's; children have no CNIC.
+            $this->clinical($id, $guardian ? '' : $r['cnic'], $r['dob'], $r['gender'], null, $registered);
+            $this->assignRole($id, 'recipient');
+            $this->record('recipient', $r['recipient_id'], $r, $id, 'created', $notes);
+        });
     }
 
     // ------------------------------------------------------------------
 
-    private function insertUser(array $r, string $name, string $role, string $status, string $password, Carbon $registered): int
+    /** Every users row has the same columns, so rows can share one INSERT. */
+    private function userRow(string $datasetId, string $name, string $email, string $role, string $status,
+                             string $password, ?string $hospital, Carbon $at): array
     {
-        $hospital = $r['preferred_hospital_id'] ?? $r['hospital_id'] ?? null;
-        $idKey = $role === 'donor' ? 'donor_id' : 'recipient_id';
         $this->taken[mb_strtolower($name)] = true;
-
-        return DB::table('users')->insertGetId([
-            'unique_id'             => $r[$idKey],
+        return [
+            'unique_id'             => $datasetId,
             'name'                  => $name,
-            'email'                 => strtolower($r['email']),
+            'email'                 => strtolower($email),
             'phone'                 => null, // the dataset has no phone numbers, on purpose
             'password'              => $password,
             'role'                  => $role,
@@ -260,15 +270,43 @@ class ImportDataset extends Command
             'registration_type'     => 'user_self',
             'registration_complete' => true,
             'preferred_hospital_id' => $hospital ? ($this->hospitalIds[$hospital] ?? null) : null,
-            'email_verified_at'     => $registered,
-            'created_at'            => $registered,
+            'email_verified_at'     => $at,
+            'created_at'            => $at,
             'updated_at'            => now(),
-        ]);
+        ];
     }
 
-    private function insertClinical(int $userId, string $cnic, string $dob, string $gender, ?string $address, Carbon $at): void
+    private function queueUser(array $row, callable $then): void
     {
-        DB::table('clinical_profiles')->insert([
+        $this->pendingUsers[$row['email']] = [$row, $then];
+    }
+
+    /** Insert queued users in batches, then hand each its new id. */
+    private function flushUsers(): void
+    {
+        foreach (array_chunk($this->pendingUsers, self::BATCH, true) as $chunk) {
+            DB::table('users')->insert(array_column($chunk, 0));
+            $ids = DB::table('users')->whereIn('email', array_keys($chunk))->pluck('id', 'email');
+            foreach ($chunk as $email => [, $then]) {
+                $then((int) $ids[$email]);
+            }
+        }
+        $this->pendingUsers = [];
+    }
+
+    private function flushBuffer(): void
+    {
+        foreach ($this->buffer as $table => $rows) {
+            foreach (array_chunk($rows, self::BATCH) as $chunk) {
+                DB::table($table)->insert($chunk);
+            }
+        }
+        $this->buffer = [];
+    }
+
+    private function clinical(int $userId, string $cnic, string $dob, string $gender, ?string $address, Carbon $at): void
+    {
+        $this->buffer['clinical_profiles'][] = [
             'user_id'    => $userId,
             'cnic'       => $cnic !== '' ? $cnic : null,
             'dob'        => $dob ?: null,
@@ -277,7 +315,7 @@ class ImportDataset extends Command
             'address'    => $address ?: null,
             'created_at' => $at,
             'updated_at' => now(),
-        ]);
+        ];
     }
 
     /** A kidney CSV person KidneyDatasetSeeder already created (same source row). */
@@ -285,8 +323,8 @@ class ImportDataset extends Command
     {
         if ($r['source'] !== 'kidney_csv') return null;
         $prefix = $type === 'donor' ? 'donor.' : 'patient.';
-        $email = $prefix . strtolower($r['source_id']) . '@odcat.dataset';
-        return User::where('email', $email)->where('role', $type)->value('id');
+        $hit = $this->kidneySeeded[$prefix . strtolower($r['source_id']) . '@odcat.dataset'] ?? null;
+        return $hit && $hit[1] === $type ? $hit[0] : null;
     }
 
     /** @return array{0:string,1:array} the name to use, and a note if it was changed */
@@ -305,31 +343,33 @@ class ImportDataset extends Command
 
     private function prepare(array $files): void
     {
-        // Names in the system, plus every dataset name, so a replacement name
-        // can clash with neither. A dataset name is only "taken" by someone
-        // already in the system; the dataset's own names are unique.
+        // Names in the system (rows imported on an earlier run included), so a
+        // dataset name someone already has is replaced.
         $existing = DB::table('users')->pluck('name')
             ->merge(DB::table('recipient_profiles')->whereNotNull('patient_name')->pluck('patient_name'));
         $inSystem = [];
         foreach ($existing as $n) $inSystem[mb_strtolower($n)] = true;
-
-        // Rows imported on an earlier run already hold their names.
         $this->taken = $inSystem;
+
+        // Reserve dataset names that are free, so no renamed person takes one
+        // that a later row needs. A name in $inSystem stays taken (it clashes).
         $reserved = [];
         foreach (array_merge($files['donors'], $files['recipients']) as $r) {
             $reserved[mb_strtolower($r['full_name'])] = true;
             if (!empty($r['guardian_name'])) $reserved[mb_strtolower($r['guardian_name'])] = true;
         }
-        // Reserve dataset names that are free, so no renamed person takes one
-        // that a later row needs. A name in $inSystem stays taken (it clashes).
         $this->reservedFree = array_diff_key($reserved, $inSystem);
+
+        foreach (DB::table('users')->where('email', 'like', '%@odcat.dataset')->get(['id', 'email', 'role']) as $u) {
+            $this->kidneySeeded[strtolower($u->email)] = [(int) $u->id, $u->role];
+        }
 
         $this->roleIds = DB::table('roles')->where('guard_name', 'web')->pluck('id', 'name')->all();
     }
 
     private function record(string $type, string $datasetId, array $row, int $userId, string $action, array $notes = []): void
     {
-        DB::table('dataset_records')->insert([
+        $this->buffer['dataset_records'][] = [
             'dataset'     => self::DATASET,
             'record_type' => $type,
             'dataset_id'  => $datasetId,
@@ -340,17 +380,17 @@ class ImportDataset extends Command
             'payload'     => json_encode(['row' => $row, 'notes' => $notes], JSON_UNESCAPED_UNICODE),
             'created_at'  => now(),
             'updated_at'  => now(),
-        ]);
+        ];
         $this->counts["{$type}:{$action}"] = ($this->counts["{$type}:{$action}"] ?? 0) + 1;
     }
 
     private function assignRole(int $userId, string $role): void
     {
-        DB::table('model_has_roles')->insert([
+        $this->buffer['model_has_roles'][] = [
             'role_id'    => $this->roleIds[$role],
             'model_type' => User::class,
             'model_id'   => $userId,
-        ]);
+        ];
     }
 
     private function password(string $plain): string
