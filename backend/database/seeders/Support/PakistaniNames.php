@@ -73,4 +73,39 @@ final class PakistaniNames
 
         return $firsts[$h % count($firsts)] . ' ' . self::LAST[$h % count(self::LAST)];
     }
+
+    /**
+     * Another name for someone whose name is already taken, keeping their
+     * surname (so a child still shares a guardian's). Tries "First Surname",
+     * then "First Middle Surname". Deterministic for the same key.
+     *
+     * @param callable $taken fn(string $name): bool, true if someone else has it.
+     */
+    public static function alternative(string $name, ?string $gender, string $key, callable $taken): string
+    {
+        $parts = preg_split('/\s+/', trim($name));
+        $last = count($parts) > 1 ? end($parts) : self::LAST[crc32($key) % count(self::LAST)];
+        $firsts = match (strtolower((string) $gender)) {
+            'male'   => self::MALE,
+            'female' => self::FEMALE,
+            default  => array_merge(self::MALE, self::FEMALE),
+        };
+        $n = count($firsts);
+        $h = crc32($key);
+        $at = fn (int $i) => $firsts[($h + $i * 7) % $n]; // 7 and 40 share no factor, so all are visited
+
+        for ($i = 0; $i < $n; $i++) {
+            $candidate = "{$at($i)} {$last}";
+            if ($at($i) !== $last && !$taken($candidate)) return $candidate;
+        }
+        for ($i = 0; $i < $n; $i++) {
+            for ($j = 1; $j < $n; $j++) {
+                [$first, $middle] = [$at($i), $at($i + $j)];
+                if ($first === $middle || $middle === $last) continue;
+                $candidate = "{$first} {$middle} {$last}";
+                if (!$taken($candidate)) return $candidate;
+            }
+        }
+        return $name; // 1,560 three-part names all taken; not reachable in practice
+    }
 }
