@@ -54,7 +54,7 @@ More demo data, and the dataset:
 | `php artisan db:seed --class=DemoDataSeeder` | Hospital staff (doctors, data entry, auditors), documents and cases |
 | `php artisan db:seed --class=OutcomeDemoSeeder` | Transplants with follow-up history for the outcome dashboards |
 | `php artisan demo:refresh-dates` | Moves demo dates forward so the data looks current (`--dry-run` to preview) |
-| `php artisan dataset:import` | Loads the ODCAT dataset (about 4,500 donors and recipients) |
+| `php artisan dataset:import` | Loads the ODCAT dataset (4,400 donors and recipients) |
 | `php artisan dataset:remove` | Removes everything the dataset import added, and nothing else |
 
 ### Email

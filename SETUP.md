@@ -1,6 +1,8 @@
 # Organ Donation Campaign Analysis Tool - Complete Setup Guide
 
-A production-ready Laravel backend with React frontend for organ donation case management, hospital coordination, and admin oversight.
+A Laravel backend with a React frontend for organ donation case management, allocation, hospital coordination and oversight.
+
+> **Shorter guides:** [README.md](README.md) (overview, live demo and demo accounts), [TEAMMATE_SETUP.md](TEAMMATE_SETUP.md) (quick local setup) and [backend/README.md](backend/README.md) (API reference). The live site's hosting is in [DEPLOYMENT.md](DEPLOYMENT.md). This file is the long version, including the Apache, backup and test-safety notes further down.
 
 ## System Overview
 
@@ -14,14 +16,15 @@ A production-ready Laravel backend with React frontend for organ donation case m
 
 - ✅ Email verified registration with mandatory verification
 - ✅ Argon2id password hashing (military-grade security)
-- ✅ Rate limiting (5 login attempts/60s, 3 password resets/10min)
+- ✅ Rate limiting on sign-in, 2FA codes, registration, password reset, account restore, appeals and public reports
 - ✅ Role-based dashboards: Super Admin, Admin, Hospital, Doctor, Data Entry, Auditor, Donor, Recipient
 - ✅ Hospital approval workflow with document verification
 - ✅ Donor/Recipient case submission and hospital review process
 - ✅ Multi-admin appeal system with conflict-of-interest enforcement
 - ✅ Soft-delete with 30-day recovery window
 - ✅ Comprehensive audit logging and activity tracking
-- ✅ 60+ REST API endpoints with full role scoping
+- ✅ 150+ REST API endpoints with full role and hospital scoping
+- ✅ Explainable allocation engine, fairness lab, approval board, cold chain, surgery scheduling, outcomes, governance alerts and a public portal
 
 ---
 
@@ -70,7 +73,7 @@ A production-ready Laravel backend with React frontend for organ donation case m
 #### 2.1 Navigate to backend directory
 
 ```bash
-cd "c:\Users\ilaib\Desktop\Organ-Donation-Campaign-Analysis-Tool\backend"
+cd backend
 ```
 
 #### 2.2 Install dependencies
@@ -155,7 +158,7 @@ php artisan cache:clear
 #### 3.1 Navigate to frontend directory
 
 ```bash
-cd "c:\Users\ilaib\Desktop\Organ-Donation-Campaign-Analysis-Tool"
+cd <project folder>
 ```
 
 #### 3.2 Install dependencies
@@ -185,7 +188,7 @@ All authentication tokens are stored in `localStorage['odcat_token']`.
 ### Terminal 1: Start Laravel Backend
 
 ```bash
-cd "c:\Users\ilaib\Desktop\Organ-Donation-Campaign-Analysis-Tool\backend"
+cd backend
 php artisan serve --port=8000
 ```
 
@@ -197,7 +200,7 @@ INFO  Server running on [http://127.0.0.1:8000].
 ### Terminal 2: Start React Frontend
 
 ```bash
-cd "c:\Users\ilaib\Desktop\Organ-Donation-Campaign-Analysis-Tool"
+cd <project folder>
 npm run dev
 ```
 
@@ -212,7 +215,7 @@ npm run dev
 ### Terminal 3 (Optional): Check Logs
 
 ```bash
-cd "c:\Users\ilaib\Desktop\Organ-Donation-Campaign-Analysis-Tool\backend"
+cd backend
 tail -f storage/logs/laravel.log
 ```
 
@@ -430,13 +433,17 @@ In Postman, create an environment variable `{{token}}` by:
 
 ## Demo Accounts
 
-### All demo passwords: `Admin@123` (for first two) or hospital-specific
-
 | Email | Password | Role | Hospital | Notes |
 |-------|----------|------|----------|-------|
-| admin@odcat.com | Admin@123 | Super Admin | - | Full system access |
-| dr.ali@odcat.com | Admin@123 | Admin | - | User management, hospital approval |
-| cmh@odcat.com | Admin@123 | Hospital | CMH Rawalpindi | Hospital-scoped dashboard |
+| admin@odcat.com | Admin@123 | Super Admin | - | Hospital approval, network statistics (no patient records) |
+| dr.ali@odcat.com | Admin@123 | Admin | - (unlinked) | Admin requests; no patient access until linked to a hospital |
+| cmh@odcat.com | Hospital@123 | Hospital | CMH Rawalpindi | Hospital-scoped dashboard and all clinical modules |
+| drsanamalik.h3.0@odcat.test | Staff@123 | Doctor | CMH Rawalpindi | Case reviews and clinical sign-off |
+| farhanqureshi.h3.3@odcat.test | Staff@123 | Auditor | CMH Rawalpindi | Audit logs, own hospital only |
+| ahmed.khan@odcat.com | Donor@123 | Donor | Aga Khan University Hospital | Own case only |
+| nadia.qureshi@odcat.com | Recipient@123 | Recipient | — | Own case only |
+
+The staff accounts (`@odcat.test`) come from `DemoDataSeeder`.
 
 **Test Case: Donor Registration Workflow**
 
@@ -483,7 +490,7 @@ RateLimiter::for('api', function ($request) {
 **Solution**:
 1. Verify backend is running: `http://localhost:8000/api/health` returns `{"status":"ok"}`
 2. Check `src/utils/api.js`: API_BASE should be `http://localhost:8000/api`
-3. CORS is configured in `bootstrap/app.php` to allow requests from `localhost:3000`
+3. CORS is configured in `backend/config/cors.php`: it allows `FRONTEND_URL`, plus any `localhost` port when `APP_ENV=local`
 
 ### Issue: "Email already exists" on registration
 
@@ -504,7 +511,7 @@ Before deploying to production:
 - [ ] Configure real database (not local XAMPP)
 - [ ] Set up proper email service (not `log` driver)
 - [ ] Configure Google OAuth credentials in `.env`
-- [ ] Set up database backups (Spatie Backup configured)
+- [ ] Set up database backups (see "Backups" below, or your database host's own backups)
 - [ ] Configure HTTPS/SSL certificates
 - [ ] Run `php artisan optimize` for production caching
 - [ ] Set proper file permissions on `storage/` and `bootstrap/cache/`
@@ -526,7 +533,7 @@ Errors will appear in JSON responses with stack traces.
 ### View Activity Logs
 
 ```bash
-tail -f "c:\Users\ilaib\Desktop\Organ-Donation-Campaign-Analysis-Tool\backend\storage\logs\laravel.log"
+tail -f backend/storage/logs/laravel.log
 ```
 
 All actions (register, login, ban, appeal, etc.) are logged here.
@@ -550,21 +557,23 @@ php artisan db:seed
 
 ### API Rate Limiting
 
-Configured in `AppServiceProvider.php`:
-- Login: 5 attempts per 60 seconds (per IP)
-- Password reset: 3 attempts per 10 minutes (per IP)
-- Email verification: 3 attempts per 5 minutes (per IP)
-- General API: 60 requests per minute (per user or IP)
+Named limiters live in `AppServiceProvider.php`, route limits in `routes/api.php`:
+- Login: 5 attempts per key in the controller, plus a lockout after repeated failures
+- Two-factor codes: 5 attempts, with a resend cool-down
+- Registration: 10 a minute per IP; password reset and email verification: 20 a minute per IP, plus per-code attempt limits
+- Account restore without a session: 5 a minute per account, 20 per IP
+- Public appeals: 5 a minute; public reports and portal: their own limiters
+- General API: 300 requests per minute
 
 ---
 
 ## Documentation
 
-- **Controllers**: `backend/app/Http/Controllers/` (12 files)
-- **Models**: `backend/app/Models/` (12 models with full relationships)
-- **Migrations**: `backend/database/migrations/` (10 migration files)
-- **Middleware**: `backend/app/Http/Middleware/` (custom security middleware)
-- **Routes**: `backend/routes/api.php` (60+ endpoints)
+- **Controllers**: `backend/app/Http/Controllers/` (20 controllers plus `Auth/`)
+- **Models**: `backend/app/Models/` (29 models)
+- **Migrations**: `backend/database/migrations/` (50+ migration files)
+- **Middleware**: `backend/app/Http/Middleware/` (roles, email verification, bans, audit, security headers)
+- **Routes**: `backend/routes/api.php` (150+ endpoints)
 - **API Service**: `src/utils/api.js` (frontend API client)
 - **Auth Utilities**: `src/utils/auth.js` (1400+ lines of helper functions)
 
@@ -588,8 +597,7 @@ Internal use only. All rights reserved.
 
 ---
 
-**Last Updated**: May 2026
-**Version**: 1.0 (Production Ready)
+**Last Updated**: December 2026
 
 ---
 
@@ -700,11 +708,11 @@ php artisan organs:check-cold-chain --dry-run
 
 ---
 
-## Backups — please set one up
+## Backups
 
-There is currently **no database backup**. MySQL binary logging is off
+Without the scripts below there is **no database backup**. MySQL binary logging is off
 (`log_bin=OFF`), so there is no point-in-time recovery either: if the database
-is lost, it is lost. `spatie/laravel-backup` is already installed.
+is lost, it is lost. The PowerShell scripts below take and verify backups with `mysqldump`.
 
 ### Taking a backup
 
@@ -781,7 +789,7 @@ cd backend
 
 Registers a Windows Scheduled Task running the verified backup script. Runs as
 the current user, catches up if the machine was off at the scheduled time, and
-logs to `D:\Shamyp\odcat-backupsackup-task.log`.
+logs to `D:\Sham\fyp\odcat-backups\backup-task.log`.
 
 ```powershell
 Start-ScheduledTask -TaskName 'ODCAT Database Backup'      # run it now

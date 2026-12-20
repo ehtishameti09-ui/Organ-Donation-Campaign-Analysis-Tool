@@ -1,60 +1,80 @@
 # Next Steps
 
 What is left, and what only you can do. Everything below is actionable — no
-background reading required.
+background reading required. Updated December 2026, with the site live at
+[odcat.vercel.app](https://odcat.vercel.app).
 
 ---
 
 ## 1. Things only you can do
 
-### ☑ Click through Google sign-in — **confirmed working, 4 Oct 2026**
+### ☐ Turn on the every-5-minutes jobs on the live site
 
-This was the one step that could not be automated: Google blocks headless
-browsers, so every test mocks the consent screen. Both sides of it were
-verified automatically; the screen itself needed a human.
+The live API has no background process, so the cold-chain, stalled-offer and
+governance sweeps only run when something calls them. Create a free job at
+[cron-job.org](https://cron-job.org):
 
-Confirmed by hand. Nothing in the project is now unverified for want of testing.
+- URL: `https://odcat-api.vercel.app/api/cron/run?key=<CRON_SECRET>`
+  (the value is in your private `secrets.env`, never in the repo)
+- Schedule: every 5 minutes
 
-If it ever misbehaves later, the diagnostic is the address bar — the `error=`
-value in the query string says exactly which branch of the callback refused.
-To re-check:
+Until then organ cold-chain states still show correctly whenever someone opens
+the page (they are worked out on read); the reminder emails, stalled-offer
+escalation and governance-alert recomputation wait for the cron.
 
-1. **"Continue with Google"** with an account that already exists → lands signed in
-2. **Create Account → Donor → "Sign up with Google"** with a fresh Google account
-   → lands on **Complete Your Donor Registration**
+### ☐ Google sign-in on the live site (optional)
+
+It works locally. For the live site, create an OAuth client in Google Cloud
+with the redirect URI `https://odcat-api.vercel.app/api/oauth/google/callback`,
+then set `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` and `GOOGLE_REDIRECT_URI` on
+the `odcat-api` Vercel project and redeploy. Until then the button stays
+disabled.
+
+### ☐ Change the demo passwords — after the defence
+
+The demo accounts and their passwords are public in the README so examiners
+can sign in. Keep them until the defence is over, then change them (or take the
+site down).
 
 ### ☐ Decide whether the security write-up stays public
 
-`FEATURE_VERIFICATION.md` documents 11 security defects in detail, and the repo
+`FEATURE_VERIFICATION.md` documents 23 security defects in detail, and the repo
 is public. My view: **keep it**. It is strong evidence of engineering rigour for
 a defence, every defect is fixed in the same history, and nothing here runs with
 real patient data. But it is a deliberate choice, not a default — make it
 knowingly.
 
-### ☐ Test registration end-to-end with a real inbox
+### ☐ Upgrade to Laravel 12 — after the defence (optional)
 
-`REQUIRE_EMAIL_VERIFICATION` is now `true`, so email/password signup requires
-clicking a link in an actual email. SMTP delivery was verified, but the full
-round trip was not. Try one real registration before you rely on it in a demo.
+Laravel 11 is on its last release and no longer gets security fixes; 35 known
+framework advisories are fixed only in Laravel 12. The upgrade is usually small,
+but do it after the defence so nothing changes beforehand.
 
 ---
 
 ## 2. Before every demo
+
+**Live site:** open [odcat.vercel.app](https://odcat.vercel.app) a minute early
+and sign in once — the first request after a quiet spell is slower while Vercel
+starts the function.
+
+**Local:**
 
 ```bash
 cd backend
 php artisan demo:refresh-dates      # bookings and organ clocks back onto today
 ```
 
-The approval board now has two sides, so a good demo signs in as **two**
-hospitals: one procuring (ticks the checklist, then waits) and one receiving
-(accepts or declines the offer). The seeded data puts at least one case at
-**Offer Pending** and one at **Declined** so both are visible without clicking
-anything.
-
 `DemoDataSeeder` generates data relative to the day it runs. After a week or
 two the calendar empties, every utilisation figure reads 0%, and all organs show
-as breached. This slides the set back. **Run it the morning of any demo.**
+as breached. This slides the set back. **Run it the morning of any local demo.**
+The live database was built on 20 Dec 2026; refreshing it means running the same
+command against TiDB (see DEPLOYMENT.md, "Changing the live database").
+
+The approval board has two sides, so a good demo signs in as **two** hospitals:
+one procuring (ticks the checklist, then waits) and one receiving (accepts or
+declines the offer). The seeded data puts at least one case at **Offer Pending**
+and one at **Declined** so both are visible without clicking anything.
 
 Quick sanity check that the data looks alive:
 
@@ -65,7 +85,7 @@ php artisan offers:check-stalled --dry-run   # unanswered organ offers
 
 ---
 
-## 3. Starting the app
+## 3. Starting the app locally
 
 Open the **XAMPP Control Panel** → start **Apache** and **MySQL**. Then:
 
@@ -87,7 +107,7 @@ curl http://localhost:8000/api/health
 ## 4. Running the tests
 
 ```bash
-cd backend && composer run test   # 115 backend tests
+cd backend && composer run test   # 270+ backend tests, about 10 minutes
 npm run test:smoke                # frontend, needs the app running
 ```
 
@@ -103,27 +123,31 @@ ignored.
 
 ## 5. Audit coverage — what is and is not verified
 
-Every mutating API route was enumerated and checked. Current state:
+Every API route was enumerated and checked, twice: once in October and again in
+December 2026 after the site went live. Current state:
 
 | Area | Status |
 |---|---|
-| User management (role, ban, delete, edit, status) | ✅ fixed + tested |
+| User management (role, ban, delete, edit, status, read) | ✅ fixed + tested |
+| Donor and recipient lists | ✅ fixed + tested (December) |
 | Clinical approval (donor / recipient verify) | ✅ fixed + tested |
 | Patient documents (read, review, upload, delete) | ✅ fixed + tested |
 | Modules 7–9 (approvals, organs, surgery) | ✅ fixed + tested |
+| Modules 10–12 (outcomes, governance, public portal, self-service) | ✅ scoped + tested |
 | Cross-hospital offers (two-sided approval board) | ✅ fixed + tested |
 | Cross-hospital data minimisation (allocation pool) | ✅ fixed + tested + scrubbed at rest |
 | Google sign-in / sign-up / account linking | ✅ fixed + tested |
+| Public endpoints (rate limits, no internal error text) | ✅ fixed + tested (December) |
+| CSV exports (formula injection) and printed reports (XSS) | ✅ fixed + tested (December) |
 | Case appeals + ban appeals | ✅ verified scoped |
 | Notifications | ✅ verified scoped (own records only) |
 | Admin requests | ✅ verified (super-admin only to approve) |
-| `users/me/add-role` | ✅ verified safe (donor/recipient only) |
-| `change-password` | ✅ verified safe (self only, needs current password) |
 | Allocation engine (Modules 4–6) | ✅ verified scoped |
 | Dashboard / activity / audit logs | ✅ verified scoped |
+| Live database account | ✅ data-only user (`odcat_app`), no DDL |
 
-No unguarded mutating route remains. That is a statement about *authorization*,
-not a claim that the system is free of all defects.
+That is a statement about *authorization and the known attack surface*, not a
+claim that the system is free of all defects.
 
 ---
 
@@ -133,15 +157,16 @@ not a claim that the system is free of all defects.
 |---|---|
 | **Permissions are declarative, not enforced.** 24 Spatie permissions exist; no code reads them. Authorization is entirely role-based. | Leave as-is and keep the seeder's warning comment. Enforcing them now is a large refactor with real regression risk and no behaviour change. |
 | **Frontend tests are smoke-level.** They catch pages that throw, failing requests, and a role seeing the wrong data — not every button. | Good enough for this project. Extend only if a specific flow keeps breaking. |
-| **2FA is off by default.** `TwoFactorController` works and users can opt in from Account Settings. | Consider defaulting it **on for hospital and admin accounts** — those hold other people's clinical data. Donors and recipients can stay opt-in. I can do this if you want it. |
-| ~~Backups are local only.~~ **Done** - every verified backup now mirrors to OneDrive automatically. | Nothing to do. The copy lives in `OneDrive - Punjab Group of Colleges\odcat-backups`. Keep it private - the dumps contain password hashes. |
+| **2FA is off by default.** Users can opt in from Account Settings. | Consider defaulting it **on for hospital and admin accounts** — those hold other people's clinical data. |
+| **Laravel 11 advisories.** See section 1. | Upgrade after the defence. |
 | **No CI.** Tests run only when someone runs them. | Low value for an FYP. Skip unless your supervisor asks. |
-| ~~Allocation runs held other hospitals' patient names at rest.~~ **Done** - `php artisan allocation:scrub-pii` cleaned 2,361 records across 19 runs, and new runs never store them. | Nothing to do. Re-run the command after restoring any backup taken before 4 Oct 2026, since those dumps still contain the old data. |
-| ~~Nothing chased an offer nobody answered.~~ **Done** - `offers:check-stalled` runs every 5 minutes and reminds both hospitals once the offer passes 20% of that organ's cold-ischemia limit. | Nothing to do. Note it deliberately does **not** auto-decline: that would record a clinical decision no clinician made. It escalates and leaves the decision with the people qualified to take it. |
+| **Live database backups.** The local backup script covers only the XAMPP database. TiDB Cloud has its own backups; check the cluster's Backup page for what the free plan keeps. | Fine for a demo. Export a dump (`mysqldump`) before any risky change to the live data. |
 
 ---
 
 ## 7. If something breaks
+
+**Local database:**
 
 ```bash
 # Restore the database from the latest verified backup
@@ -159,3 +184,7 @@ Check the last run:
 ```powershell
 Get-ScheduledTaskInfo -TaskName 'ODCAT Database Backup'
 ```
+
+**Live site:** every push to `main` redeploys both Vercel projects. To undo a bad
+deploy, open the project on vercel.com → **Deployments** → **⋯** on the last good
+one → **Promote to Production**.

@@ -106,7 +106,7 @@ The public portal needs no account.
 | **Public portal** | Network figures for everyone: waiting list, transplants per quarter and by organ, 1-year survival and a fairness summary. Groups smaller than 10 people are hidden, and every chart has a table view and a CSV download |
 | **Patient self-service** | Donors can change or withdraw their decision and add next of kin. Recipients confirm their readiness and report changes (in hospital, unwell, away) to their hospital |
 | **Audit & activity** | Every important action is logged; auditors get a read-only audit dashboard with security alerts such as sign-ins from a new address |
-| **Dataset** | Ships with a one-command import of about 4,500 dataset patients and a one-command undo (`php artisan dataset:import` / `dataset:remove`) |
+| **Dataset** | Ships with a one-command import of 4,400 dataset patients and a one-command undo (`php artisan dataset:import` / `dataset:remove`) |
 
 ---
 
@@ -161,7 +161,7 @@ npm run dev                          # app at http://localhost:3000
 Optional:
 
 ```bash
-php artisan dataset:import           # load the ODCAT dataset (about 4,500 patients)
+php artisan dataset:import           # load the ODCAT dataset (4,400 patients)
 php artisan dataset:remove           # remove it again
 composer run test                    # run the back-end test suite
 npm run build                        # production build of the front end

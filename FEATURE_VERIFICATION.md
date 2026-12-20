@@ -377,6 +377,49 @@ cases it measures.
 
 ---
 
+# Modules 10–12 — Outcomes, Governance Alerts, Public Portal
+
+Built in December 2026, after the security review below. Each is covered by its
+own feature tests.
+
+## Module 10: Post-Transplant Outcomes ✓
+
+- Follow-up checkpoints at **30 days, 6 months and 1 year** for every transplanted
+  organ, each recorded as patient alive/deceased and graft functioning/failed.
+- Appointment scheduling for each checkpoint, with patient notices, and cancellation.
+- Outcome dashboard (survival by organ and hospital), risk trends, and a
+  **de-identified** CSV export.
+- Files: `OutcomeController`, `Services/OutcomeAnalytics`, `TransplantFollowUp*`
+  models, `src/components/OutcomeAnalytics.jsx`. Tests: `OutcomeTest`.
+
+## Module 11: Governance Alerts ✓
+
+- Network-wide oversight alerts, recomputed every 5 minutes by
+  `governance:evaluate`: hospital survival below the network baseline, approvals
+  waiting too long, unusual override rates and more.
+- **Each hospital owns its clinical limits** and must give a reason for every
+  change; the super admin owns the network security rule. Alerts can be
+  acknowledged, and their history is kept.
+- Files: `GovernanceController`, `Services/GovernanceMonitor`,
+  `config/governance_alerts.php`, `src/components/GovernanceAlerts.jsx`.
+  Tests: `GovernanceTest`.
+
+## Module 12: Public Portal and Patient Self-Service ✓
+
+- A public page anyone can open: waiting list, transplants per quarter and by
+  organ, 1-year survival and a fairness summary. Network totals only; **any
+  group smaller than 10 people is hidden**. Every chart has a table view and a
+  CSV download, and the figures are cached and rate-limited.
+- Patients manage their own case: donors change or withdraw their decision and
+  add next of kin; recipients confirm readiness and report changes (in hospital,
+  unwell, away), which their hospital acknowledges.
+- Files: `PublicPortalController`, `Services/PublicStatistics`, `MyCaseController`,
+  `PatientReportController`, `src/components/PublicPortal.jsx`,
+  `MyCaseDashboard.jsx`, `PatientUpdates.jsx`.
+  Tests: `PublicPortalTest`, `MyCaseTest`, `PatientReportsTest`.
+
+---
+
 # Security Review — Defects Found and Fixed
 
 A systematic review of authorization and authentication, carried out after
@@ -408,6 +451,23 @@ wrote that causes the breach.
 | 12 | Approval board ignored cross-hospital matching | **High** — a hospital approved transplants for another hospital's patients, who never saw the case | Queried live data: 8 of 10 cases | `(this commit)` |
 | 13 | Allocation pool leaked identified clinical data | **High** — every hospital could read every approved recipient's name, email and diagnosis nationwide | Code analysis + payload inspection | `(this commit)` |
 | 14 | The same leak was persisted at rest | **High** — 2,361 candidate records held cross-hospital PII in `allocation_runs.results` | Counted in the database | `(this commit)` |
+
+### Second review — December 2026 (live site)
+
+Carried out after the site went live on Vercel + TiDB. Same rules: confirmed
+first, fixed, pinned by a test.
+
+| # | Defect | Impact | Verified | Fixed in |
+|---|---|---|---|---|
+| 15 | Donor and recipient lists scoped only hospitals and linked admins | **Critical** — any signed-in account, a donor included, could list all 2,241 donors and 2,251 recipients with identity numbers, phone numbers and addresses | Exploited live from a donor account | `(this commit)` |
+| 16 | `GET /api/users/{id}` had no ownership check, and `GET /api/users` was unscoped for most roles | **High** — any account could read any user's full record | Code analysis, then live | `fdeece1` |
+| 17 | The session-less account-restore endpoint had no rate limit | **High** — unlimited password guessing | Code analysis | `fdeece1` |
+| 18 | Laravel 11.51 and dependencies carried known advisories, one critical | **High** — framework-level auth bypass | `composer audit` | `fdeece1` |
+| 19 | Server errors returned the raw exception text | **Medium** — SQL and database host names shown to users | Code analysis | `fdeece1` |
+| 20 | CSV exports open to spreadsheet formula injection | **Medium** — a crafted name runs a formula when an export is opened | Code analysis | `c7dc36b` |
+| 21 | User text inserted as HTML in toasts and printed reports | **Medium** — stored XSS through a name | Code analysis | `bbbf255` |
+| 22 | Sign-in tokens never expired; no CSP or API security headers | **Medium** | Configuration review | `fdeece1`, `bbbf255` |
+| 23 | The live API connected to the database as root | **Medium (ops)** — full DDL power if the app were compromised | Configuration review | Data-only `odcat_app` user |
 
 ## The two that mattered most
 
@@ -564,7 +624,7 @@ Two rules inside it fix inversions that appeared repeatedly in the original code
 | Doctor | read + write | yes (clinical sign-off) | that hospital only |
 | Data entry | read + write | no | that hospital only |
 | Auditor | read only | no | **own hospital only** |
-| Super admin | **aggregates only** | **no** | network-wide statistics |
+| Super admin | **aggregates only** | **no** | network-wide statistics; hospital and staff records, never a patient record |
 | Donor / Recipient | own record only | no | themselves |
 
 Super admins are deliberately excluded from clinical decisions, matching a
@@ -600,7 +660,7 @@ cd backend
 composer run test
 ```
 
-115 tests, 545 assertions. The authorization boundaries specifically:
+270+ tests. The authorization boundaries specifically (`composer run test -- --filter=<Class>`):
 
 ```bash
 php artisan test --filter=UserAuthorizationTest        # 21 - roles, scoping, case status
@@ -608,7 +668,12 @@ php artisan test --filter=CaseAndDocumentScopeTest     # 13 - clinical review, d
 php artisan test --filter=ModuleAccessScopeTest        # 10 - Modules 7-9 data access
 php artisan test --filter=GoogleAuthTest               # 11 - sign-up, sign-in, linking
 php artisan test --filter=CrossHospitalApprovalTest    # 31 - two-sided board, offers, re-offer, minimisation, escalation, seeder
+php artisan test --filter=PatientListScopeTest         # donor/recipient lists and user records follow CaseScope
+php artisan test --filter=SecurityHardeningTest        # error text, headers, restore rate limit, token expiry
 ```
+
+Use `composer run test` rather than `php artisan test` directly; it clears the
+cached config first (see SETUP.md).
 
 Each test corresponds to a defect that was actually open, and covers **both**
 directions — that the attack is refused, *and* that the legitimate action still
@@ -618,8 +683,12 @@ works. A guard that denies everything is not a fix.
 
 Stated plainly rather than left for a reader to discover:
 
-- **No automated frontend tests.** The React side was verified by driving a real
-  browser during development, not by a committed suite.
+- **Frontend tests are smoke-level.** `npm run test:smoke` drives a real browser
+  through every page per role and fails on errors or wrong-role data; it does not
+  click every button.
+- **Laravel 11 is out of security support.** It is on the latest 11.x release;
+  35 remaining framework advisories are fixed only in Laravel 12, a major upgrade
+  left for after the defence.
 - **The Google consent screen is not covered end to end.** Google blocks headless
   automation, so the tests mock Socialite. Everything on both sides of the
   consent screen is tested; the screen itself needs a manual click-through.

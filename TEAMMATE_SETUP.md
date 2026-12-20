@@ -4,6 +4,8 @@ This file gets you running locally **without anyone sharing secrets**. You'll ge
 
 > 🔒 **Never ask anyone to send you their `.env` file.** It contains live credentials. Use this guide instead.
 
+> 🌐 **Just want to look around?** The live site at [odcat.vercel.app](https://odcat.vercel.app) needs no setup. Sign in with the demo accounts below.
+
 ## Prerequisites
 
 - **PHP 8.2+** + **Composer** (XAMPP works on Windows)
@@ -68,15 +70,36 @@ App now at `http://localhost:3000`.
 
 ## 4. Demo Accounts
 
-Created automatically by the seeder:
+Created by `php artisan migrate --seed`:
 
 | Role | Email | Password |
 |---|---|---|
 | Super Admin | `admin@odcat.com` | `Admin@123` |
-| Admin | `dr.ali@odcat.com` | `Admin@123` |
+| Admin (not linked to a hospital) | `dr.ali@odcat.com` | `Admin@123` |
 | Hospital | `cmh@odcat.com` | `Hospital@123` |
 | Donor | `ahmed.khan@odcat.com` | `Donor@123` |
 | Recipient | `nadia.qureshi@odcat.com` | `Recipient@123` |
+
+Hospital staff come from the demo data seeder:
+
+```bash
+cd backend
+php artisan db:seed --class=DemoDataSeeder      # doctors, data entry and auditors, password Staff@123
+php artisan db:seed --class=OutcomeDemoSeeder   # transplants with follow-up history
+php artisan demo:refresh-dates                  # move demo dates onto today
+php artisan dataset:import                      # optional: 4,400 dataset patients (undo: dataset:remove)
+```
+
+For example, CMH's doctor is `drsanamalik.h3.0@odcat.test` and its auditor is `farhanqureshi.h3.3@odcat.test`.
+
+## 5. Tests
+
+```bash
+cd backend
+composer run test        # create the odcat_backend_test database first (see backend/README.md)
+```
+
+Use `composer run test`, not `php artisan test`: it clears the cached config so the tests use the test database.
 
 ---
 
@@ -175,4 +198,7 @@ If a teammate asks for your `.env`, **send them this file instead**.
 | `backend/database/migrations/` | Schema migrations |
 | `backend/database/seeders/` | Demo data seeders |
 | `backend/routes/api.php` | All API endpoints |
+| `backend/routes/console.php` | Scheduled jobs |
+| `backend/tests/` | PHPUnit tests |
+| `docs/screenshots/` | README images |
 | `backend/storage/logs/` | Laravel logs (incl. emailed OTPs in dev) |

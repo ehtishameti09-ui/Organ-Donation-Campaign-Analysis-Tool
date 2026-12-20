@@ -14,7 +14,7 @@ The live demo runs entirely on free plans that do not ask for a card:
 | React (`src/`) | Vercel project `odcat` | https://odcat.vercel.app |
 | Laravel (`backend/`) | Vercel project `odcat-api`, PHP runtime | https://odcat-api.vercel.app |
 | Database | TiDB Cloud Starter (MySQL-compatible), AWS Oregon | — |
-| Every-5-minutes jobs | cron-job.org calling `/api/cron/run` | — |
+| Every-5-minutes jobs | cron-job.org calling `/api/cron/run` (to set up — see NEXT_STEPS.md) | — |
 
 The guide further down (Render + Aiven) still works, but in December 2026 Aiven no
 longer offered free MySQL and Render asked for a card even on its free plan, so it
@@ -51,6 +51,20 @@ APP_SERVICES_CACHE=/tmp/services.php VIEW_COMPILED_PATH=/tmp/storage/framework/v
 `TRUSTED_PROXIES=*` matters: without it every visitor appears to come from the
 same address, and the 5-logins-a-minute limit is shared by everyone at once.
 
+Optional: `SANCTUM_EXPIRATION` sets how long a sign-in lasts, in minutes
+(default 480, i.e. 8 hours).
+
+**Two database accounts.** The site connects as `odcat_app`, a TiDB user that can
+only `SELECT`, `INSERT`, `UPDATE` and `DELETE` in the `odcat` database. It cannot
+create, alter or drop tables, so a compromised app cannot destroy the schema.
+`DB_USERNAME` / `DB_PASSWORD` on Vercel hold that account. Migrations need the
+TiDB **root** user, so run them from a laptop as below, never through the site.
+
+**A TiDB quirk.** TiDB fails some `OR` + `GROUP BY` queries (the Approval Board's)
+with "Can't find column _tidb_rowid" when it picks an index-merge plan.
+`config/database.php` therefore sends `SET SESSION tidb_enable_index_merge = OFF`
+whenever `DB_HOST` is a `tidbcloud.com` address. Plain MySQL never gets it.
+
 The `odcat` project needs one variable: `VITE_API_BASE=https://odcat-api.vercel.app/api`.
 
 **Changing the live database.** From `backend/`, point Laravel at TiDB for one
@@ -59,7 +73,7 @@ config cache somewhere else so your local cache is untouched:
 
 ```bash
 APP_CONFIG_CACHE=/tmp/odcat-live-config.php DB_HOST=<tidb host> DB_PORT=4000 \
-DB_DATABASE=odcat DB_USERNAME=<tidb user> DB_PASSWORD=<tidb password> \
+DB_DATABASE=odcat DB_USERNAME=<tidb root user> DB_PASSWORD=<tidb root password> \
 MYSQL_ATTR_SSL_CA=<path to a CA bundle> php artisan migrate --force
 ```
 
@@ -311,18 +325,18 @@ set `RUN_SCHEDULER=false` and drive the commands from an external cron.
 
 Going public changes the risk picture in two specific ways.
 
-1. **The demo accounts are publicly known.** `DemoDataSeeder` creates hospital and
-   admin logins with fixed passwords, and anyone who reads this repository can see
-   them. On a public URL that means strangers can sign in as a hospital
-   administrator and change data your client is looking at. If that is not what
-   you want, change those passwords after the first deploy:
+1. **The demo accounts are publicly known.** The seeders create hospital and
+   admin logins with fixed passwords, and the README lists them on purpose so
+   examiners can sign in. On a public URL that means strangers can sign in as a
+   hospital administrator and change demo data. They stay until the defence is
+   over; after that, change those passwords:
 
    ```bash
    php artisan tinker
    # >>> User::where('email','admin@odcat.com')->first()->update(['password' => 'something-else'])
    ```
 
-2. **`FEATURE_VERIFICATION.md` documents 14 security defects**, and the repository
+2. **`FEATURE_VERIFICATION.md` documents 23 security defects**, and the repository
    is public. They are all fixed, but the file is a precise map of what to try, and
    the vulnerable code is still in the git history. That was low-risk while nothing
    was deployed. A live instance makes it a real target.
@@ -331,8 +345,15 @@ Going public changes the risk picture in two specific ways.
    repository private — which also hides the history, something deleting the file
    would not.
 
-Also confirm `APP_DEBUG` is `false` on Render. The blueprint sets it, but verify:
-Laravel's debug page prints database credentials to anyone who triggers an error.
+Also confirm `APP_DEBUG` is `false` wherever the API runs (it is on the live
+Vercel project). With debug on, error responses include file paths and internal
+details. With it off, the API returns a plain "Server error." and keeps the
+details in the log.
+
+What the live site already does: security headers and a Content-Security-Policy
+on both projects, rate limits on every public form, sign-in tokens that expire
+after 8 hours, CSV exports protected against formula injection, and the
+data-only database account described above.
 
 ---
 
