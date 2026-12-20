@@ -1,0 +1,11 @@
+# Files Vercel must not upload or build with (see api/index.php and DEPLOYMENT.md).
+# .env holds real credentials: the live site's settings live in the Vercel
+# project's Environment Variables instead.
+.env
+.env.*
+!.env.example
+vendor
+node_modules
+tests
+storage/logs
+storage/app/private/*

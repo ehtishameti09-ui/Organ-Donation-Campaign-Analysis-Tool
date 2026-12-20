@@ -46,4 +46,10 @@ return [
 
     'frontend_url' => env('FRONTEND_URL', 'http://localhost:3000'),
 
+    // Key for GET /api/cron/run, which an external cron service calls where no
+    // scheduler process can run (the live site on Vercel). Unset = endpoint off.
+    'cron' => [
+        'secret' => env('CRON_SECRET'),
+    ],
+
 ];

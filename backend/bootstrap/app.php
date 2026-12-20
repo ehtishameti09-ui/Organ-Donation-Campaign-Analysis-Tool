@@ -23,6 +23,15 @@ return Application::configure(basePath: dirname(__DIR__))
         // CORS first
         $middleware->prepend(HandleCors::class);
 
+        // Behind a hosting proxy (Vercel, Render) every request reaches PHP from
+        // the proxy's address, so per-IP limits like the 5-a-minute login throttle
+        // would be shared by every visitor at once. TRUSTED_PROXIES=* tells Laravel
+        // to take the client address from X-Forwarded-For, which those hosts set
+        // themselves. Unset locally, where requests arrive directly.
+        if ($proxies = env('TRUSTED_PROXIES')) {
+            $middleware->trustProxies(at: $proxies === '*' ? '*' : array_map('trim', explode(',', $proxies)));
+        }
+
         // Custom middleware aliases
         $middleware->alias([
             'role' => \App\Http\Middleware\EnsureUserHasRole::class,

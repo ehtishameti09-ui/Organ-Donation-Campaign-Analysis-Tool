@@ -5,6 +5,70 @@ seen the project. Follow it top to bottom; every step says what to copy where.
 
 ---
 
+## The live site today: Vercel + TiDB Cloud (no card needed)
+
+The live demo runs entirely on free plans that do not ask for a card:
+
+| Part | Where | Address |
+|---|---|---|
+| React (`src/`) | Vercel project `odcat` | https://odcat.vercel.app |
+| Laravel (`backend/`) | Vercel project `odcat-api`, PHP runtime | https://odcat-api.vercel.app |
+| Database | TiDB Cloud Starter (MySQL-compatible), AWS Oregon | — |
+| Every-5-minutes jobs | cron-job.org calling `/api/cron/run` | — |
+
+The guide further down (Render + Aiven) still works, but in December 2026 Aiven no
+longer offered free MySQL and Render asked for a card even on its free plan, so it
+is kept as the alternative.
+
+**How the backend runs on Vercel.** `backend/vercel.json` sends every request to
+`backend/api/index.php`, which runs Laravel through the community `vercel-php`
+runtime. A serverless function has no lasting disk and no background process, so:
+
+- Uploaded documents are stored **in the database** (`DOCUMENTS_DISK=database`,
+  tables `stored_files` / `stored_file_chunks`). Vercel refuses requests over
+  4.5 MB, so `DOCUMENT_MAX_KB=4096`.
+- The scheduled jobs in `routes/console.php` run when an outside cron service calls
+  `GET /api/cron/run` with the `X-Cron-Key` header or `?key=` set to `CRON_SECRET`,
+  every 5 minutes.
+- Migrations do not run automatically. Run them from a laptop against the live
+  database after adding one (see "Changing the live database" below).
+
+**Environment variables of the `odcat-api` project** (Vercel → Settings →
+Environment Variables), on top of the usual `APP_KEY`, `APP_URL`, `FRONTEND_URL`,
+`DB_*` and `MAIL_*`:
+
+```
+APP_ENV=production            APP_DEBUG=false          LOG_CHANNEL=stderr
+MYSQL_ATTR_SSL_CA=/etc/pki/tls/certs/ca-bundle.crt     # TiDB requires TLS
+SESSION_DRIVER=database       CACHE_STORE=database     QUEUE_CONNECTION=sync
+DOCUMENTS_DISK=database       DOCUMENT_MAX_KB=4096     TRUSTED_PROXIES=*
+CRON_SECRET=<long random string>
+APP_CONFIG_CACHE=/tmp/config.php     APP_EVENTS_CACHE=/tmp/events.php
+APP_PACKAGES_CACHE=/tmp/packages.php APP_ROUTES_CACHE=/tmp/routes.php
+APP_SERVICES_CACHE=/tmp/services.php VIEW_COMPILED_PATH=/tmp/storage/framework/views
+```
+
+`TRUSTED_PROXIES=*` matters: without it every visitor appears to come from the
+same address, and the 5-logins-a-minute limit is shared by everyone at once.
+
+The `odcat` project needs one variable: `VITE_API_BASE=https://odcat-api.vercel.app/api`.
+
+**Changing the live database.** From `backend/`, point Laravel at TiDB for one
+command by setting the variables in the shell (they override `.env`), and send the
+config cache somewhere else so your local cache is untouched:
+
+```bash
+APP_CONFIG_CACHE=/tmp/odcat-live-config.php DB_HOST=<tidb host> DB_PORT=4000 \
+DB_DATABASE=odcat DB_USERNAME=<tidb user> DB_PASSWORD=<tidb password> \
+MYSQL_ATTR_SSL_CA=<path to a CA bundle> php artisan migrate --force
+```
+
+Seeding a fresh live database row by row from a laptop is too slow over the
+distance, and TiDB drops long transactions. Seed a scratch local database
+instead, then copy the data across in bulk with `mysqldump --no-create-info`.
+
+---
+
 ## Why this takes three services
 
 ODCAT is not a static site. It is a React frontend **and** a Laravel 11 API **and**
@@ -16,9 +80,10 @@ a MySQL database, and the three have genuinely different hosting needs:
 | Laravel (`backend/`) | PHP 8.2, persistent disk, cron | **Render** — free Docker container |
 | MySQL | Managed database | **Aiven** or **Clever Cloud** — free MySQL |
 
-**Vercel cannot host the backend.** It has no PHP runtime, no MySQL, and wipes the
-filesystem on every deploy — which would delete uploaded documents. Trying to put
-Laravel on Vercel is the single most common way this goes wrong.
+Vercel has no built-in PHP and wipes the filesystem on every deploy, which is why
+this route puts Laravel on Render. (The live site does run the backend on Vercel,
+through a community PHP runtime and with documents stored in the database. See
+the section above.)
 
 Render has no free MySQL (only Postgres), which is why the database is a third
 provider.

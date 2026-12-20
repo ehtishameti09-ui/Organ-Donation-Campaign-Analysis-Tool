@@ -26,9 +26,12 @@ class DocumentController extends Controller
     {
         $data = $request->validate([
             'files' => ['required', 'array', 'min:1', 'max:10'],
-            'files.*' => ['required', 'file', 'max:10240', 'mimes:jpg,jpeg,png,webp,gif,pdf'], // 10 MB
+            'files.*' => ['required', 'file', 'max:'.config('filesystems.document_max_kb', 10240), 'mimes:jpg,jpeg,png,webp,gif,pdf'],
             'document_type' => ['required', 'string', 'max:60'],
             'user_id' => ['nullable', 'integer', 'exists:users,id'],
+        ], [
+            'files.*.max' => 'Each file must be '.round(config('filesystems.document_max_kb', 10240) / 1024, 1).' MB or smaller.',
+            'files.*.mimes' => 'Only JPG, PNG, WEBP, GIF or PDF files can be uploaded.',
         ]);
 
         $authUser = $request->user();
@@ -51,13 +54,13 @@ class DocumentController extends Controller
             ->where('document_type', $data['document_type'])
             ->get();
         foreach ($previous as $old) {
-            Storage::disk('local')->delete($old->file_path);
+            $this->disk()->delete($old->file_path);
             $old->delete();
         }
 
         $saved = [];
         foreach ($data['files'] as $file) {
-            $path = $file->store('documents/'.$targetUserId, 'local'); // private disk
+            $path = $file->store('documents/'.$targetUserId, $this->diskName()); // private disk
             $doc = Document::create([
                 'user_id' => $targetUserId,
                 'document_type' => $data['document_type'],
@@ -113,11 +116,11 @@ class DocumentController extends Controller
     {
         $this->authorizeAccess($request->user(), $document->user_id);
 
-        if (!Storage::disk('local')->exists($document->file_path)) {
+        if (!$this->disk()->exists($document->file_path)) {
             return response()->json(['message' => 'File missing on server.'], 404);
         }
 
-        return Storage::disk('local')->download($document->file_path, $document->original_name);
+        return $this->disk()->download($document->file_path, $document->original_name);
     }
 
     /** DELETE /api/documents/{document} */
@@ -131,7 +134,7 @@ class DocumentController extends Controller
             }
         }
 
-        Storage::disk('local')->delete($document->file_path);
+        $this->disk()->delete($document->file_path);
         $document->delete();
         return response()->json(['message' => 'Document deleted.']);
     }
@@ -187,6 +190,17 @@ class DocumentController extends Controller
         Cache::forget('hospitals:overview:v1');
 
         return response()->json(['message' => 'Document '.$data['status'].'.']);
+    }
+
+    /** The disk documents live on: local in development, the database on the live site. */
+    private function diskName(): string
+    {
+        return (string) config('filesystems.documents_disk', 'local');
+    }
+
+    private function disk(): \Illuminate\Contracts\Filesystem\Filesystem
+    {
+        return Storage::disk($this->diskName());
     }
 
     private function authorizeAccess(User $user, int $ownerId): void

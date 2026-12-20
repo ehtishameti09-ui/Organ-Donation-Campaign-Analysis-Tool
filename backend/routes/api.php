@@ -275,6 +275,12 @@ Route::middleware(['auth:sanctum', 'verified.email', 'not.banned', 'audit'])->gr
     });
 });
 
+// Scheduled jobs over HTTP, for hosts with no scheduler process. Key-protected;
+// see App\Http\Controllers\CronController.
+Route::match(['get', 'post'], '/cron/run', \App\Http\Controllers\CronController::class)
+    ->middleware('throttle:20,1')
+    ->name('cron.run');
+
 // Health check + lightweight public feature flags the frontend uses to
 // hide / show flow steps without redeploying.
 Route::get('/health', function () {

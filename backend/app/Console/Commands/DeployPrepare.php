@@ -3,8 +3,11 @@
 namespace App\Console\Commands;
 
 use App\Models\User;
+use Database\Seeders\AdditionalHospitalsSeeder;
+use Database\Seeders\DatabaseSeeder;
 use Database\Seeders\DemoDataSeeder;
-use Database\Seeders\RolesAndPermissionsSeeder;
+use Database\Seeders\DistancePolicyMigrationSeeder;
+use Database\Seeders\OutcomeDemoSeeder;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Schema;
@@ -53,17 +56,25 @@ class DeployPrepare extends Command
             if ($existing > 0 && !$this->option('force-seed')) {
                 $this->line("  seeding skipped - database already has {$existing} user(s)");
             } else {
-                $this->line('  seeding roles and permissions');
-                Artisan::call('db:seed', [
-                    '--class' => RolesAndPermissionsSeeder::class,
-                    '--force' => true,
-                ], $this->getOutput());
-
-                $this->line('  seeding demo data');
-                Artisan::call('db:seed', [
-                    '--class' => DemoDataSeeder::class,
-                    '--force' => true,
-                ], $this->getOutput());
+                // The same data a teammate gets from `php artisan migrate --seed`
+                // plus the demo layers on top. DatabaseSeeder must come first:
+                // it creates the login accounts and hospitals, and DemoDataSeeder
+                // does nothing without an approved hospital. (This used to run
+                // only the roles seeder and DemoDataSeeder, which left a fresh
+                // deployment with no accounts at all.)
+                foreach ([
+                    'roles, logins and datasets' => DatabaseSeeder::class,
+                    'additional hospitals' => AdditionalHospitalsSeeder::class,
+                    'distance-aware allocation policy' => DistancePolicyMigrationSeeder::class,
+                    'demo cases, organs and bookings' => DemoDataSeeder::class,
+                    'transplant outcome history' => OutcomeDemoSeeder::class,
+                ] as $label => $seeder) {
+                    $this->line("  seeding {$label}");
+                    if (Artisan::call('db:seed', ['--class' => $seeder, '--force' => true], $this->getOutput()) !== 0) {
+                        $this->error("Seeding failed at {$seeder}.");
+                        return self::FAILURE;
+                    }
+                }
 
                 // The seeders generate dates relative to the day they run, but a
                 // container can be rebuilt weeks later from the same image. This

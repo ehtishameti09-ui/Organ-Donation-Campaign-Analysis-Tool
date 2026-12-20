@@ -2,9 +2,16 @@
 
 namespace App\Providers;
 
+use App\Support\Filesystem\DatabaseFilesystemAdapter;
+use App\Support\MailRecipientFilter;
+use Illuminate\Mail\Events\MessageSending;
+use Illuminate\Support\Facades\Event;
+use Illuminate\Filesystem\FilesystemAdapter;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Facades\Storage;
+use League\Flysystem\Filesystem;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -21,6 +28,17 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        // The "database" disk keeps files in the database, for hosts with no
+        // lasting disk (see App\Support\Filesystem\DatabaseFilesystemAdapter).
+        Storage::extend('database', function ($app, array $config) {
+            $adapter = new DatabaseFilesystemAdapter($config['connection'] ?? null);
+
+            return new FilesystemAdapter(new Filesystem($adapter, $config), $adapter, $config);
+        });
+
+        // Drop mail to the demo data's made-up domains (MAIL_SKIP_DOMAINS).
+        Event::listen(MessageSending::class, [MailRecipientFilter::class, 'handle']);
+
         RateLimiter::for('api', function ($request) {
             return Limit::perMinute(60)->by($request->user()?->id ?: $request->ip());
         });

@@ -60,7 +60,32 @@ return [
             'report' => false,
         ],
 
+        // Files kept in the database (stored_files / stored_file_chunks), for
+        // hosts with no lasting disk. See App\Support\Filesystem\DatabaseFilesystemAdapter.
+        'database' => [
+            'driver' => 'database',
+            'connection' => env('DB_FILES_CONNECTION'),
+            'throw' => false,
+            'report' => false,
+        ],
+
     ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Uploaded documents
+    |--------------------------------------------------------------------------
+    |
+    | The disk patient and hospital documents are kept on, and the largest file
+    | accepted. Local development uses the local disk. The live site sets
+    | DOCUMENTS_DISK=database, because a serverless host has no lasting disk, and
+    | DOCUMENT_MAX_KB=4096, because Vercel refuses request bodies over 4.5 MB.
+    |
+    */
+
+    'documents_disk' => env('DOCUMENTS_DISK', 'local'),
+
+    'document_max_kb' => (int) env('DOCUMENT_MAX_KB', 10240),
 
     /*
     |--------------------------------------------------------------------------

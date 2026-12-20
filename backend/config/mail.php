@@ -113,4 +113,18 @@ return [
         'name' => env('MAIL_FROM_NAME', 'Example'),
     ],
 
+    /*
+    |--------------------------------------------------------------------------
+    | Domains never mailed
+    |--------------------------------------------------------------------------
+    |
+    | Comma-separated. Mail to these domains (and their subdomains) is dropped,
+    | so demo accounts on made-up domains do not use up the SMTP account's daily
+    | limit or fill it with bounces. See App\Support\MailRecipientFilter.
+    | Example: MAIL_SKIP_DOMAINS=odcat.com,odcat.dataset,odcat.test,odcat-dataset.test
+    |
+    */
+
+    'skip_domains' => env('MAIL_SKIP_DOMAINS', ''),
+
 ];

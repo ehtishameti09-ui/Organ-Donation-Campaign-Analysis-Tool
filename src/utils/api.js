@@ -796,8 +796,14 @@ export const uploadDocumentsViaAPI = async (files, documentType, userId = null) 
   });
 
   if (!response.ok) {
-    const error = await response.json();
-    throw new Error(error.message || 'Document upload failed');
+    // The hosting platform rejects an oversized body before Laravel sees it,
+    // and that reply is not JSON.
+    if (response.status === 413) {
+      throw new Error('This file is too large to upload. Please choose a file under 4 MB.');
+    }
+    const error = await response.json().catch(() => ({}));
+    const firstFieldError = error.errors ? Object.values(error.errors).flat()[0] : null;
+    throw new Error(firstFieldError || error.message || 'Document upload failed');
   }
 
   return await response.json();
