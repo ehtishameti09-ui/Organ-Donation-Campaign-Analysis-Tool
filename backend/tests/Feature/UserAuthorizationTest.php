@@ -377,4 +377,55 @@ class UserAuthorizationTest extends TestCase
 
         $this->assertSame('submitted', $donor->fresh()->status);
     }
+
+    // ------------------------------------------------------------ reading records
+    //
+    // GET /api/users/{user} returned the full record - identity number,
+    // documents, clinical profile - to any signed-in account, and GET /api/users
+    // listed every user to patients and doctors. Both now follow hospital scope.
+
+    public function test_a_donor_cannot_read_another_users_record(): void
+    {
+        $donor  = $this->makeUser('donor');
+        $victim = $this->makeUser('recipient');
+
+        $this->actingAs($donor, 'sanctum')->getJson("/api/users/{$victim->id}")->assertStatus(403);
+        $this->actingAs($donor, 'sanctum')->getJson("/api/users/{$donor->id}")->assertOk();
+    }
+
+    public function test_a_hospital_reads_only_its_own_patients(): void
+    {
+        $hospitalA = $this->makeUser('hospital');
+        $hospitalB = $this->makeUser('hospital');
+        $own   = $this->makeUser('donor', ['preferred_hospital_id' => $hospitalA->id]);
+        $other = $this->makeUser('donor', ['preferred_hospital_id' => $hospitalB->id]);
+
+        $this->actingAs($hospitalA, 'sanctum')->getJson("/api/users/{$own->id}")->assertOk();
+        $this->actingAs($hospitalA, 'sanctum')->getJson("/api/users/{$other->id}")->assertStatus(403);
+    }
+
+    public function test_a_doctor_reads_only_its_hospitals_patients(): void
+    {
+        $hospitalA = $this->makeUser('hospital');
+        $hospitalB = $this->makeUser('hospital');
+        $doctor = $this->makeUser('doctor', ['linked_hospital_id' => $hospitalA->id]);
+        $own   = $this->makeUser('recipient', ['linked_hospital_id' => $hospitalA->id]);
+        $other = $this->makeUser('recipient', ['linked_hospital_id' => $hospitalB->id]);
+
+        $this->actingAs($doctor, 'sanctum')->getJson("/api/users/{$own->id}")->assertOk();
+        $this->actingAs($doctor, 'sanctum')->getJson("/api/users/{$other->id}")->assertStatus(403);
+
+        $ids = collect($this->actingAs($doctor, 'sanctum')->getJson('/api/users?per_page=100')->json('data'))->pluck('id');
+        $this->assertTrue($ids->contains($own->id));
+        $this->assertFalse($ids->contains($other->id));
+    }
+
+    public function test_a_patient_listing_users_sees_only_themselves(): void
+    {
+        $donor = $this->makeUser('donor');
+        $this->makeUser('recipient');
+
+        $ids = collect($this->actingAs($donor, 'sanctum')->getJson('/api/users')->assertOk()->json('data'))->pluck('id')->all();
+        $this->assertSame([$donor->id], $ids);
+    }
 }

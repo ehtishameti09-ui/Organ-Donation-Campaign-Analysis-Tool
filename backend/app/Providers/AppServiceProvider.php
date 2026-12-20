@@ -47,6 +47,16 @@ class AppServiceProvider extends ServiceProvider
             return Limit::perMinute(5)->by($request->ip());
         });
 
+        // Restoring a deleted account checks a password without a session, so
+        // it is a password-guessing target: 5 tries a minute per account, and
+        // 20 per address across all accounts.
+        RateLimiter::for('restore-self-public', function ($request) {
+            return [
+                Limit::perMinute(5)->by('restore:'.strtolower((string) $request->input('email')).'|'.$request->ip()),
+                Limit::perMinute(20)->by('restore-ip:'.$request->ip()),
+            ];
+        });
+
         RateLimiter::for('password-reset', function ($request) {
             return Limit::perTenMinutes(3)->by($request->ip());
         });

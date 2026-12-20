@@ -52,3 +52,9 @@ Schedule::command('governance:evaluate')
     ->everyFiveMinutes()
     ->withoutOverlapping()
     ->runInBackground();
+
+// Sign-in tokens expire after config('sanctum.expiration') minutes; delete the
+// expired rows once a day so the tokens table doesn't grow without end.
+Schedule::command('sanctum:prune-expired --hours=24')
+    ->dailyAt('03:30')
+    ->withoutOverlapping();

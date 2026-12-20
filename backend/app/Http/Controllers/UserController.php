@@ -34,8 +34,8 @@ class UserController extends Controller
                 $q->where('preferred_hospital_id', $authUser->id)
                   ->orWhere('linked_hospital_id', $authUser->id);
             });
-        } elseif ($authUser->role === 'admin' && $authUser->linked_hospital_id) {
-            // Admin linked to a specific hospital
+        } elseif (in_array($authUser->role, ['admin', 'doctor', 'data_entry'], true) && $authUser->linked_hospital_id) {
+            // Staff linked to a specific hospital see that hospital's people only
             $query->where(function ($q) use ($authUser) {
                 $q->where('preferred_hospital_id', $authUser->linked_hospital_id)
                   ->orWhere('linked_hospital_id', $authUser->linked_hospital_id);
@@ -45,6 +45,11 @@ class UserController extends Controller
             if ($request->boolean('hospitals_only', false) || !$request->filled('role')) {
                 $query->where('role', 'hospital');
             }
+        } elseif (!in_array($authUser->role, ['auditor', 'admin'], true)) {
+            // Patients, and staff not linked to any hospital, may list only
+            // themselves. Auditors and the unlinked system admin keep their
+            // network-wide read access by design.
+            $query->whereKey($authUser->id);
         }
 
         // Filters
@@ -196,8 +201,11 @@ class UserController extends Controller
     }
 
     /** GET /api/users/{user} */
-    public function show(User $user): JsonResponse
+    public function show(Request $request, User $user): JsonResponse
     {
+        if (!$this->canView($request->user(), $user)) {
+            return response()->json(['message' => 'You cannot view this user.'], 403);
+        }
         $user->load(['hospitalProfile', 'donorProfile', 'recipientProfile', 'clinicalProfile', 'documents', 'consentForm']);
         return response()->json(['user' => app(AuthController::class)->userResource($user)]);
     }
@@ -816,6 +824,27 @@ class UserController extends Controller
         $incoming = $request->input($key);
         if (is_string($incoming) && trim($incoming) === trim((string) $current)) return [];
         return [$rule];
+    }
+
+    /**
+     * Who may read a full user record (identity numbers, documents, clinical
+     * data). Mirrors the scoping of index(): yourself, network-wide oversight
+     * roles, or staff of the hospital the person belongs to.
+     */
+    private function canView(User $actor, User $target): bool
+    {
+        if ($actor->id === $target->id) return true;
+        if (in_array($actor->role, ['super_admin', 'auditor'], true)) return true;
+        if ($actor->role === 'admin' && empty($actor->linked_hospital_id)) return true;
+
+        $hospitalId = $actor->isHospital()
+            ? $actor->id
+            : (in_array($actor->role, ['admin', 'doctor', 'data_entry'], true) ? $actor->linked_hospital_id : null);
+        if (!$hospitalId) return false;
+
+        return (int) $target->id === (int) $hospitalId
+            || (int) $target->linked_hospital_id === (int) $hospitalId
+            || (int) $target->preferred_hospital_id === (int) $hospitalId;
     }
 
     private function checkUserActionPermission(User $actor, User $target, string $action): ?string

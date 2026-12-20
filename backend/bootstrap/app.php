@@ -32,6 +32,8 @@ return Application::configure(basePath: dirname(__DIR__))
             $middleware->trustProxies(at: $proxies === '*' ? '*' : array_map('trim', explode(',', $proxies)));
         }
 
+        $middleware->append(\App\Http\Middleware\SecurityHeaders::class);
+
         // Custom middleware aliases
         $middleware->alias([
             'role' => \App\Http\Middleware\EnsureUserHasRole::class,
@@ -81,7 +83,13 @@ return Application::configure(basePath: dirname(__DIR__))
             }
 
             $status = method_exists($e, 'getStatusCode') ? $e->getStatusCode() : 500;
-            $payload = ['message' => $e->getMessage() ?: 'Server error.'];
+            // Only HTTP errors (abort(4xx, '...')) carry a message meant for
+            // the user. Anything else - a database error, a bug - can contain
+            // SQL, hostnames or file paths, so outside debug mode the client
+            // gets a generic message and the details go to the log only.
+            $isHttp = $e instanceof \Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
+            $safe = config('app.debug') || ($isHttp && $status < 500);
+            $payload = ['message' => ($safe ? $e->getMessage() : '') ?: 'Server error.'];
             if (config('app.debug')) {
                 $payload['exception'] = class_basename($e);
                 $payload['file'] = $e->getFile().':'.$e->getLine();

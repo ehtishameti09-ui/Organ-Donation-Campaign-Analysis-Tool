@@ -27,12 +27,12 @@ use App\Http\Controllers\OutcomeController;
 use App\Http\Controllers\GovernanceController;
 
 // Public routes (no authentication required)
-Route::post('/register', [AuthController::class, 'register'])->name('register');
+Route::post('/register', [AuthController::class, 'register'])->middleware('throttle:10,1')->name('register');
 Route::post('/login', [AuthController::class, 'login'])->name('login');
-Route::post('/password-reset/send-link', [PasswordResetController::class, 'sendResetLink'])->name('password.send-link');
-Route::post('/password-reset/verify-code', [PasswordResetController::class, 'verifyCode'])->name('password.verify-code');
-Route::post('/password-reset/reset', [PasswordResetController::class, 'reset'])->name('password.reset');
-Route::post('/email/verify/{id}/{hash}', [AuthController::class, 'verifyEmail'])->name('verification.verify');
+Route::post('/password-reset/send-link', [PasswordResetController::class, 'sendResetLink'])->middleware('throttle:20,1')->name('password.send-link');
+Route::post('/password-reset/verify-code', [PasswordResetController::class, 'verifyCode'])->middleware('throttle:20,1')->name('password.verify-code');
+Route::post('/password-reset/reset', [PasswordResetController::class, 'reset'])->middleware('throttle:20,1')->name('password.reset');
+Route::post('/email/verify/{id}/{hash}', [AuthController::class, 'verifyEmail'])->middleware('throttle:20,1')->name('verification.verify');
 Route::get('/oauth/google/status',   [GoogleAuthController::class, 'status'])->name('oauth.google.status');
 Route::get('/oauth/google/redirect', [GoogleAuthController::class, 'redirect'])->name('oauth.google.redirect');
 Route::get('/oauth/google/callback', [GoogleAuthController::class, 'callback'])->name('oauth.google.callback');
@@ -54,11 +54,11 @@ Route::get('/auth/email/status',   [EmailVerificationController::class, 'status'
 // Public appeals endpoint — banned/deleted users can't log in, so they submit from
 // the login modal. Server-side validation ensures only actually banned/deleted users
 // can create appeals, and duplicate-pending checks prevent spam.
-Route::post('/appeals/public', [\App\Http\Controllers\AppealController::class, 'store'])->name('appeals.public.store');
+Route::post('/appeals/public', [\App\Http\Controllers\AppealController::class, 'store'])->middleware('throttle:5,1')->name('appeals.public.store');
 
 // Public self-restore — a self-deleted user has no token, so they re-verify
 // email + password from the login modal to recover their account.
-Route::post('/users/restore-self-public', [\App\Http\Controllers\UserController::class, 'restoreSelfPublic'])->name('users.restore-self-public');
+Route::post('/users/restore-self-public', [\App\Http\Controllers\UserController::class, 'restoreSelfPublic'])->middleware('throttle:restore-self-public')->name('users.restore-self-public');
 
 // Module 12 — Public Campaign Analysis & Awareness Portal. No sign-in; every
 // figure is a suppressed network-wide total (App\Services\PublicStatistics).
