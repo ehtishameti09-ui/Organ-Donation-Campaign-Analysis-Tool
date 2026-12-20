@@ -59,6 +59,14 @@ return [
             'engine' => null,
             'options' => extension_loaded('pdo_mysql') ? array_filter([
                 PDO::MYSQL_ATTR_SSL_CA => env('MYSQL_ATTR_SSL_CA'),
+                // TiDB Cloud (the live database) has a planner bug: an OR across
+                // two indexed columns plus GROUP BY fails with "Can't find
+                // column _tidb_rowid" when it picks an index-merge plan. That
+                // broke the Approval Board. Index merge is switched off for
+                // TiDB sessions only; plain MySQL never receives this setting.
+                PDO::MYSQL_ATTR_INIT_COMMAND => str_contains((string) env('DB_HOST', ''), 'tidbcloud.com')
+                    ? 'SET SESSION tidb_enable_index_merge = OFF'
+                    : null,
             ]) : [],
         ],
 
