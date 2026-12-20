@@ -27,28 +27,22 @@ class UserController extends Controller
             AuthController::LIST_RELATIONS,
         ));
 
-        // Role-based scoping
-        if ($authUser->isHospital()) {
-            // Hospitals see only donors/recipients linked to them
-            $query->where(function ($q) use ($authUser) {
-                $q->where('preferred_hospital_id', $authUser->id)
-                  ->orWhere('linked_hospital_id', $authUser->id);
-            });
-        } elseif (in_array($authUser->role, ['admin', 'doctor', 'data_entry'], true) && $authUser->linked_hospital_id) {
-            // Staff linked to a specific hospital see that hospital's people only
-            $query->where(function ($q) use ($authUser) {
-                $q->where('preferred_hospital_id', $authUser->linked_hospital_id)
-                  ->orWhere('linked_hospital_id', $authUser->linked_hospital_id);
+        // Role-based scoping, matching CaseScope: a hospital and its linked
+        // staff (admin, doctor, data entry, auditor) see that hospital's
+        // people; the super admin sees hospitals and staff but never patient
+        // records; everyone else sees only themselves.
+        $hospitalId = \App\Support\CaseScope::hospitalIdFor($authUser);
+        if ($hospitalId !== null) {
+            $query->where(function ($q) use ($hospitalId) {
+                $q->where('preferred_hospital_id', $hospitalId)
+                  ->orWhere('linked_hospital_id', $hospitalId);
             });
         } elseif ($authUser->isSuperAdmin()) {
-            // Super admin → only hospital registrations
             if ($request->boolean('hospitals_only', false) || !$request->filled('role')) {
                 $query->where('role', 'hospital');
             }
-        } elseif (!in_array($authUser->role, ['auditor', 'admin'], true)) {
-            // Patients, and staff not linked to any hospital, may list only
-            // themselves. Auditors and the unlinked system admin keep their
-            // network-wide read access by design.
+            $query->whereNotIn('role', ['donor', 'recipient']);
+        } else {
             $query->whereKey($authUser->id);
         }
 
@@ -834,17 +828,21 @@ class UserController extends Controller
     private function canView(User $actor, User $target): bool
     {
         if ($actor->id === $target->id) return true;
-        if (in_array($actor->role, ['super_admin', 'auditor'], true)) return true;
-        if ($actor->role === 'admin' && empty($actor->linked_hospital_id)) return true;
 
-        $hospitalId = $actor->isHospital()
-            ? $actor->id
-            : (in_array($actor->role, ['admin', 'doctor', 'data_entry'], true) ? $actor->linked_hospital_id : null);
-        if (!$hospitalId) return false;
+        $isPatient = in_array($target->role, ['donor', 'recipient'], true);
 
-        return (int) $target->id === (int) $hospitalId
-            || (int) $target->linked_hospital_id === (int) $hospitalId
-            || (int) $target->preferred_hospital_id === (int) $hospitalId;
+        // Supervision works from aggregates: the super admin reads hospital and
+        // staff records, never an identifiable patient record.
+        if ($actor->isSuperAdmin()) return !$isPatient;
+
+        if ($isPatient) return \App\Support\CaseScope::denyRead($actor, $target) === null;
+
+        $hospitalId = \App\Support\CaseScope::hospitalIdFor($actor);
+        if ($hospitalId === null) return false;
+
+        return (int) $target->id === $hospitalId
+            || (int) $target->linked_hospital_id === $hospitalId
+            || (int) $target->preferred_hospital_id === $hospitalId;
     }
 
     private function checkUserActionPermission(User $actor, User $target, string $action): ?string

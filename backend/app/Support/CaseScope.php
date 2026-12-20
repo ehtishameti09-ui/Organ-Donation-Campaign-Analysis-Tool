@@ -48,6 +48,26 @@ class CaseScope
     }
 
     /**
+     * Limit a query of patients (donors or recipients) to $actor's caseload:
+     * the hospital's own patients, for the hospital and its linked staff.
+     * Everyone else - patients, unlinked staff, and the super admin, whose
+     * supervision works from aggregates - gets an empty list.
+     *
+     * The donor and recipient lists used to scope only hospitals and linked
+     * admins, so a donor account could page through every donor and recipient
+     * in the network with their identity numbers and contact details.
+     */
+    public static function scopePatientList(\Illuminate\Database\Eloquent\Builder $query, User $actor): void
+    {
+        $hospitalId = self::hospitalIdFor($actor);
+        if ($hospitalId === null) {
+            $query->whereRaw('1 = 0');
+            return;
+        }
+        $query->where('preferred_hospital_id', $hospitalId);
+    }
+
+    /**
      * May $actor READ $patient's case and documents?
      * Returns null when allowed, or the reason to show when not.
      */

@@ -27,11 +27,7 @@ class DonorController extends Controller
             AuthController::LIST_RELATIONS,
         ));
 
-        if ($authUser->isHospital()) {
-            $query->where('preferred_hospital_id', $authUser->id);
-        } elseif ($authUser->role === 'admin' && $authUser->linked_hospital_id) {
-            $query->where('preferred_hospital_id', $authUser->linked_hospital_id);
-        }
+        CaseScope::scopePatientList($query, $authUser);
 
         if ($status = $request->query('status')) $query->where('status', $status);
         if ($blood = $request->query('blood_type')) {
