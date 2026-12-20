@@ -79,6 +79,7 @@ Open **[odcat.vercel.app](https://odcat.vercel.app)**, click **Sign in**, and us
 | --- | --- | --- | --- |
 | Super Admin | `admin@odcat.com` | `Admin@123` | Hospital registrations, network dashboard, governance alerts |
 | Hospital | `cmh@odcat.com` | `Hospital@123` | Allocation engine, fairness lab, approval board, organs, surgery, outcomes |
+| Hospital Admin | `dr.ali@odcat.com` | `Admin@123` | CMH's patients, staff and employees |
 | Doctor | `drsanamalik.h3.0@odcat.test` | `Staff@123` | Case reviews and clinical sign-off |
 | Auditor | `farhanqureshi.h3.3@odcat.test` | `Staff@123` | Audit dashboard and logs |
 | Donor | `ahmed.khan@odcat.com` | `Donor@123` | Own registration, decision and history |

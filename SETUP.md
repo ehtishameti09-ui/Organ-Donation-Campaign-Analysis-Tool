@@ -436,7 +436,7 @@ In Postman, create an environment variable `{{token}}` by:
 | Email | Password | Role | Hospital | Notes |
 |-------|----------|------|----------|-------|
 | admin@odcat.com | Admin@123 | Super Admin | - | Hospital approval, network statistics (no patient records) |
-| dr.ali@odcat.com | Admin@123 | Admin | - (unlinked) | Admin requests; no patient access until linked to a hospital |
+| dr.ali@odcat.com | Admin@123 | Admin | CMH Rawalpindi | Hospital admin: CMH's patients and staff |
 | cmh@odcat.com | Hospital@123 | Hospital | CMH Rawalpindi | Hospital-scoped dashboard and all clinical modules |
 | drsanamalik.h3.0@odcat.test | Staff@123 | Doctor | CMH Rawalpindi | Case reviews and clinical sign-off |
 | farhanqureshi.h3.3@odcat.test | Staff@123 | Auditor | CMH Rawalpindi | Audit logs, own hospital only |
@@ -456,7 +456,7 @@ The staff accounts (`@odcat.test`) come from `DemoDataSeeder`.
 3. Donor completes registration → submits to hospital
 4. **Hospital Admin** (`cmh@odcat.com`) reviews case:
    - Approves or requests more info
-5. **Admin** (`dr.ali@odcat.com`) sees all activity in audit logs
+5. **Admin** (`dr.ali@odcat.com`, CMH's admin) sees the case in CMH's lists
 
 ---
 

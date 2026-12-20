@@ -58,6 +58,10 @@ class DefaultUsersSeeder extends Seeder
         );
         $hospital->syncRoles(['hospital']);
 
+        // The demo admin works for CMH, so it can see and act on CMH's patients.
+        // An admin with no hospital has no patient access at all (CaseScope).
+        $admin->update(['linked_hospital_id' => $hospital->id]);
+
         HospitalProfile::updateOrCreate(
             ['user_id' => $hospital->id],
             [

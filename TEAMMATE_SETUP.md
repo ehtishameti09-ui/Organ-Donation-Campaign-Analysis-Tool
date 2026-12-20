@@ -75,7 +75,7 @@ Created by `php artisan migrate --seed`:
 | Role | Email | Password |
 |---|---|---|
 | Super Admin | `admin@odcat.com` | `Admin@123` |
-| Admin (not linked to a hospital) | `dr.ali@odcat.com` | `Admin@123` |
+| Admin (CMH Rawalpindi) | `dr.ali@odcat.com` | `Admin@123` |
 | Hospital | `cmh@odcat.com` | `Hospital@123` |
 | Donor | `ahmed.khan@odcat.com` | `Donor@123` |
 | Recipient | `nadia.qureshi@odcat.com` | `Recipient@123` |
