@@ -5,6 +5,7 @@ import {
   submitAppeal, uploadAdditionalHospitalDocuments, addActivity, capitalizeName, validateName, validateEmail, validatePhone
 } from '../utils/auth';
 import { updateUserViaAPI, changePasswordViaAPI, requestTwoFactorSetupCode, confirmTwoFactorSetup, disableTwoFactor, getMeViaAPI, uploadDocumentsViaAPI } from '../utils/api';
+import { toCsv } from '../utils/csv';
 import { toast } from '../utils/toast';
 import { firstTextError } from '../utils/validation';
 import { ORGANS as ORGANS_LIST } from '../utils/organs';
@@ -1399,12 +1400,11 @@ const AccountSettings = ({ user, onUpdate, initialTab, onNavigate }) => {
                       const headers = ['Action', 'Details', 'Date'];
                       const rows = actionLogs.map(log => [
                         (log.actionType || '').replace(/_/g, ' '),
-                        (log.reason || '').replace(/"/g, '""'),
+                        log.reason || '',
                         log.timestamp ? new Date(log.timestamp).toISOString() : '',
                       ]);
-                      const csv = [headers, ...rows]
-                        .map(r => r.map(c => `"${String(c).replace(/"/g, '""')}"`).join(','))
-                        .join('\r\n');
+                      // toCsv escapes quotes once and makes formula-like text safe.
+                      const csv = toCsv([headers, ...rows]);
                       const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
                       const url = URL.createObjectURL(blob);
                       const a = document.createElement('a');

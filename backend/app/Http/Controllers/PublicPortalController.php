@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Support\Csv;
 use App\Services\PublicStatistics;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -49,7 +50,9 @@ class PublicPortalController extends Controller
         return response()->streamDownload(function () use ($lines) {
             $out = fopen('php://output', 'w');
             fwrite($out, "\xEF\xBB\xBF"); // so Excel reads the UTF-8 correctly
-            foreach ($lines as $line) fputcsv($out, $line);
+            // Formula-safe cells (App\Support\Csv). These reports are network
+            // totals with no user-typed text today; this keeps them safe if one is added.
+            foreach ($lines as $line) fputcsv($out, array_map([Csv::class, 'neutralise'], $line));
             fclose($out);
         }, $filename, ['Content-Type' => 'text/csv; charset=UTF-8', 'Cache-Control' => 'no-store']);
     }

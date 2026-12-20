@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Support\Csv;
 use App\Models\AllocationDecision;
 use App\Models\AllocationPolicy;
 use App\Models\AllocationRun;
@@ -921,7 +922,8 @@ class AllocationController extends Controller
 
         $csv = "";
         foreach ($rows as $row) {
-            $csv .= implode(',', array_map(fn($v) => '"' . str_replace('"', '""', (string) $v) . '"', $row)) . "\r\n";
+            // Formula-safe: names and notes are user-supplied (App\Support\Csv).
+            $csv .= Csv::line($row) . "\r\n";
         }
 
         $filename = "allocation_run_{$run->id}_{$run->organ}.csv";

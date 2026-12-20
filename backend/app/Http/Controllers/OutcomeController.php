@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Support\Csv;
 use App\Mail\OutcomeAppointmentNoticeMail;
 use App\Models\Notification;
 use App\Models\Organ;
@@ -708,16 +709,9 @@ class OutcomeController extends Controller
         $scope = $this->scope($request, false);
         $rows = $this->analytics->exportRows($scope);
 
-        // Neutralise spreadsheet formula injection: a cell starting with = + @
-        // is executed by Excel. Hospital names are user-supplied text.
-        $cell = function ($v) {
-            $s = (string) $v;
-            if ($s !== '' && in_array($s[0], ['=', '+', '@'], true)) $s = "'" . $s;
-            return '"' . str_replace('"', '""', $s) . '"';
-        };
-
+        // Formula-safe cells: hospital names are user-supplied text (App\Support\Csv).
         $csv = '';
-        foreach ($rows as $row) $csv .= implode(',', array_map($cell, $row)) . "\r\n";
+        foreach ($rows as $row) $csv .= Csv::line($row) . "\r\n";
 
         ActivityLogger::logActivity('outcome_export', 'Survival data exported',
             (count($rows) - 1) . ' de-identified transplant rows', ['actor_id' => $request->user()->id, 'scope_hospital_id' => $scope]);
