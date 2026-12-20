@@ -16,11 +16,19 @@ export const toast = (msg, type = 'info', dur = 3500) => {
   const t = document.createElement('div');
   t.id = id;
   t.className = `toast ${type}`;
-  t.innerHTML = `
-    <span class="toast-icon">${icons[type] || 'ℹ️'}</span>
-    <span class="toast-msg">${msg}</span>
-    <button class="toast-close" onclick="document.getElementById('${id}').remove()">×</button>
-  `;
+  // Built with DOM nodes and textContent, never innerHTML: messages often
+  // carry server or user text (names, error messages), which must not run.
+  const icon = document.createElement('span');
+  icon.className = 'toast-icon';
+  icon.textContent = icons[type] || 'ℹ️';
+  const text = document.createElement('span');
+  text.className = 'toast-msg';
+  text.textContent = String(msg ?? '');
+  const close = document.createElement('button');
+  close.className = 'toast-close';
+  close.textContent = '×';
+  close.addEventListener('click', () => t.remove());
+  t.append(icon, text, close);
   
   container.appendChild(t);
   

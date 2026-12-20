@@ -8,6 +8,7 @@ import {
 import { toast } from '../utils/toast';
 import HelpPanel from './HelpPanel';
 import Pagination, { usePagination } from './Pagination';
+import { escHtml } from '../utils/pdfReport';
 
 const SCORE_COLORS = { age: '#7c5cbf', gender: '#e8900a', urgency: '#0eb07a' };
 
@@ -413,11 +414,11 @@ const SummaryCard = ({ label, value, sub, accent }) => (
 // PDF export
 const renderReportHtml = ({ runId, k, threshold, report, sensitivity }) => {
   const groupHtml = (title, g) => `
-    <h3 style="margin-bottom:6px">${title} ${g.flagged ? '🚩' : '✓'} <small style="font-weight:normal;color:#666">max Δ ${g.max_dev_pp}pp</small></h3>
+    <h3 style="margin-bottom:6px">${escHtml(title)} ${g.flagged ? '🚩' : '✓'} <small style="font-weight:normal;color:#666">max Δ ${g.max_dev_pp}pp</small></h3>
     <table border="1" cellpadding="6" cellspacing="0" style="border-collapse:collapse;width:100%;font-size:12px">
       <thead><tr style="background:#f0f0f0"><th>Bucket</th><th>Pool count</th><th>Pool %</th><th>Top-K count</th><th>Top-K %</th><th>Deviation (pp)</th></tr></thead>
       <tbody>
-        ${g.rows.map(r => `<tr><td>${r.bucket}</td><td>${r.pool_count}</td><td>${r.pool_pct}%</td><td>${r.top_count}</td><td>${r.top_pct}%</td><td>${r.deviation_pp}</td></tr>`).join('')}
+        ${g.rows.map(r => `<tr><td>${escHtml(r.bucket)}</td><td>${r.pool_count}</td><td>${r.pool_pct}%</td><td>${r.top_count}</td><td>${r.top_pct}%</td><td>${r.deviation_pp}</td></tr>`).join('')}
       </tbody>
     </table>`;
 
@@ -428,7 +429,7 @@ const renderReportHtml = ({ runId, k, threshold, report, sensitivity }) => {
          <tbody>
            ${sensitivity.comparisons.map(c => `<tr>
              <td>#${c.simulation_run_id}</td>
-             <td>${Object.entries(c.simulation_weights || {}).map(([k,v]) => `${k}=${v}`).join(', ')}</td>
+             <td>${Object.entries(c.simulation_weights || {}).map(([k,v]) => `${escHtml(k)}=${escHtml(v)}`).join(', ')}</td>
              <td>${c.mean_rank_shift}</td><td>${c.max_rank_shift}</td>
              <td>${c.survival_change_pct}</td><td>${c.age_shift_years}</td><td>${c.top_k_churn_pct}%</td>
            </tr>`).join('')}

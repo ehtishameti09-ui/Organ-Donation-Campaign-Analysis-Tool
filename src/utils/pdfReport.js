@@ -1,5 +1,9 @@
 import { ageLabelFromDOB } from './auth.js';
 
+// Every value that came from a user is escaped before it goes into report HTML,
+// so a name like <img onerror=...> prints as text instead of running.
+export const escHtml = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
 export const generateRegistrationPDF = (user) => {
   const isDonor = user.role === 'donor';
   const title = isDonor ? 'Organ Donor Registration Report' : 'Organ Recipient Registration Report';
@@ -8,7 +12,7 @@ export const generateRegistrationPDF = (user) => {
 
   const row = (label, value) =>
     value != null && value !== '' && value !== null
-      ? `<tr><td class="label">${label}</td><td class="value">${value}</td></tr>`
+      ? `<tr><td class="label">${label}</td><td class="value">${escHtml(value)}</td></tr>`
       : '';
 
   const section = (icon, heading, rows) => {
@@ -33,7 +37,7 @@ export const generateRegistrationPDF = (user) => {
   const docs = (user.uploadedDocuments || []);
 
   const pledgedOrgans = Array.isArray(user.pledgedOrgans)
-    ? user.pledgedOrgans.join(' &nbsp;·&nbsp; ')
+    ? user.pledgedOrgans.join('  ·  ')
     : (user.pledgedOrgans || '—');
 
   const statusColor = {
@@ -449,7 +453,7 @@ export const generateRegistrationPDF = (user) => {
       </div>
       <div class="header-right">
         <div class="header-name-label">${isDonor ? 'Donor' : 'Patient'}</div>
-        <div class="header-name">${patientName}</div>
+        <div class="header-name">${escHtml(patientName)}</div>
         <div class="header-role-badge">${isDonor ? 'Registered Organ Donor' : (isGuardian ? 'Transplant Recipient · Minor' : 'Transplant Recipient')}</div>
       </div>
     </div>
@@ -464,7 +468,7 @@ export const generateRegistrationPDF = (user) => {
     <!-- Unique ID gets its own full-width row so it can never wrap -->
     <div style="background:#0f3460;display:flex;align-items:center;gap:10px;padding:10px 22px;white-space:nowrap;">
       <span style="font-size:9.5px;font-weight:600;letter-spacing:.8px;text-transform:uppercase;color:rgba(255,255,255,.6);">Unique ID</span>
-      <span style="font-size:14px;font-weight:700;font-family:monospace;letter-spacing:1px;color:#fff;">${uniqueId}</span>
+      <span style="font-size:14px;font-weight:700;font-family:monospace;letter-spacing:1px;color:#fff;">${escHtml(uniqueId)}</span>
     </div>
     <div class="meta-bar">
       <div class="meta-item">
@@ -473,7 +477,7 @@ export const generateRegistrationPDF = (user) => {
       </div>
       <div class="meta-item">
         <div class="meta-label">Registration Status</div>
-        <div class="meta-value"><span class="status-pill">${statusColor.label}</span></div>
+        <div class="meta-value"><span class="status-pill">${escHtml(statusColor.label)}</span></div>
       </div>
     </div>
   </div>
@@ -550,7 +554,7 @@ export const generateRegistrationPDF = (user) => {
     <div class="sig-block">
       <div class="sig-box">
         <div class="sig-label">${isGuardian ? 'Guardian Signature' : 'Applicant Signature'}</div>
-        <div class="sig-line">${(isGuardian ? (user.guardianName || user.name) : user.name) || ''}${isGuardian ? ` (on behalf of ${user.patientName || 'the patient'})` : ''} &nbsp;&nbsp;&nbsp;&nbsp; Date: ${today}</div>
+        <div class="sig-line">${escHtml((isGuardian ? (user.guardianName || user.name) : user.name) || '')}${isGuardian ? ` (on behalf of ${escHtml(user.patientName || 'the patient')})` : ''} &nbsp;&nbsp;&nbsp;&nbsp; Date: ${today}</div>
       </div>
       <div class="sig-box">
         <div class="sig-label">Hospital Verification Officer</div>
@@ -604,8 +608,8 @@ export const generateConsentDeclarationPDF = ({ userType, name, cnic }) => {
   const isDonor = userType === 'donor';
   const today = new Date().toLocaleDateString('en-PK', { year: 'numeric', month: 'long', day: 'numeric' });
   const refNo = `ODCAT/${(userType || 'USER').toUpperCase()}/${Date.now().toString().slice(-8)}`;
-  const safeName = (name || '').replace(/</g, '&lt;');
-  const safeCnic = (cnic || '').replace(/</g, '&lt;');
+  const safeName = escHtml(name);
+  const safeCnic = escHtml(cnic);
 
   const intentList = isDonor ? `
     <li>Be contacted to begin the formal, in-person donation process through an authorized hospital.</li>
@@ -804,7 +808,7 @@ export const generateConsentDeclarationPDF = ({ userType, name, cnic }) => {
  * print or save as PDF. It records a decision; it is not a legal consent form.
  */
 export const generateDonorCardPDF = (user) => {
-  const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const esc = escHtml;
   const title = (s) => String(s || '').replace(/\b\w/g, (c) => c.toUpperCase());
   const organs = (Array.isArray(user.pledgedOrgans) ? user.pledgedOrgans : []).map(title);
   const type = { deceased: 'After my death', living: 'As a living donor', both: 'Living, and after my death' }[user.donationType] || '—';
