@@ -22,13 +22,17 @@ Until then organ cold-chain states still show correctly whenever someone opens
 the page (they are worked out on read); the reminder emails, stalled-offer
 escalation and governance-alert recomputation wait for the cron.
 
-### ☐ Google sign-in on the live site (optional)
+### ☑ Google sign-in on the live site — set up 24 Dec 2026
 
-It works locally. For the live site, create an OAuth client in Google Cloud
-with the redirect URI `https://odcat-api.vercel.app/api/oauth/google/callback`,
-then set `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` and `GOOGLE_REDIRECT_URI` on
-the `odcat-api` Vercel project and redeploy. Until then the button stays
-disabled.
+The live API uses the same Google OAuth client as local development, with
+`https://odcat-api.vercel.app/api/oauth/google/callback` added as a redirect
+URI. The Google app is in **Testing** mode, so only the Gmail accounts listed
+under Google Auth Platform → Audience → **Test users** can use "Continue with
+Google" (up to 100). Add an account there before someone needs it.
+
+To open it to every Google account, the app must be published, which needs a
+privacy policy page on the site. Do not upload a logo: that triggers Google's
+verification review.
 
 ### ☐ Change the demo passwords — after the defence
 
