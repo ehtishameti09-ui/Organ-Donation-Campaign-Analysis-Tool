@@ -15,6 +15,9 @@ use App\Rules\PersonName;
 
 class HospitalController extends Controller
 {
+    /** What userResource() reads; loaded up front so a list is a few queries, not six per hospital. */
+    private const RESOURCE = ['hospitalProfile', 'donorProfile', 'recipientProfile', 'clinicalProfile', 'permissions', 'roles.permissions'];
+
     /** GET /api/hospitals/overview — ONE call returning all hospital lists (approved/pending/rejected) + admins.
      *  Replaces 5 parallel calls in UserManagement. Cached 30s; busted on hospital approve/reject. */
     public function overview(Request $request): JsonResponse
@@ -43,12 +46,12 @@ class HospitalController extends Controller
 
             // Eager-load documents so super admin can review uploaded files inline
             $approved = User::where('role', 'hospital')->where('status', 'approved')
-                ->with(['hospitalProfile', 'documents'])->orderBy('name')->limit(500)->get();
+                ->with([...self::RESOURCE, 'documents'])->orderBy('name')->limit(500)->get();
             $pending  = User::where('role', 'hospital')
                 ->whereIn('status', ['pending', 'info_requested'])
-                ->with(['hospitalProfile', 'documents'])->orderByDesc('created_at')->limit(200)->get();
+                ->with([...self::RESOURCE, 'documents'])->orderByDesc('created_at')->limit(200)->get();
             $rejected = User::where('role', 'hospital')->where('status', 'rejected')
-                ->with(['hospitalProfile', 'documents'])->orderByDesc('created_at')->limit(200)->get();
+                ->with([...self::RESOURCE, 'documents'])->orderByDesc('created_at')->limit(200)->get();
             $admins   = User::where('role', 'admin')->where('status', 'approved')
                 ->orderBy('name')->limit(500)
                 ->get(['id', 'name', 'email', 'linked_hospital_id', 'created_at']);
@@ -74,7 +77,7 @@ class HospitalController extends Controller
         $status = $oversees ? $request->query('status', 'approved') : 'approved';
         $hospitals = User::where('role', 'hospital')
             ->where('status', $status)
-            ->with('hospitalProfile')
+            ->with(self::RESOURCE)
             ->orderBy('name')
             ->get();
         $auth = app(AuthController::class);
@@ -102,7 +105,7 @@ class HospitalController extends Controller
         $statusFilter = $request->query('status'); // optional: 'pending','info_requested','rejected'
 
         $query = User::where('role', 'hospital')
-            ->with('hospitalProfile');
+            ->with(self::RESOURCE);
 
         if ($statusFilter) {
             $query->where('status', $statusFilter);
