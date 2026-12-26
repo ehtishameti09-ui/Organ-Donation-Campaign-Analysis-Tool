@@ -409,7 +409,7 @@ const PublicPortal = ({ embedded = false, onSignIn, onRegisterDonor }) => {
               <div className="card" style={{ padding: '16px' }}>
                 <h3 style={{ fontSize: '15px', fontWeight: 700 }}>Allocation fairness summary</h3>
                 <p style={{ fontSize: '13px', color: 'var(--text2)', marginTop: '4px' }}>The fairness figures above, with what each one means, plus the governance alerts raised and how they were handled.</p>
-                <a className="btn btn-primary btn-sm" style={{ marginTop: '12px', display: 'inline-block' }} href={publicReportUrl('fairness-summary')} download>Download CSV</a>
+                <a className="btn btn-primary btn-sm" style={{ marginTop: '12px' }} href={publicReportUrl('fairness-summary')} download>Download CSV</a>
               </div>
             </div>
           </Section>
