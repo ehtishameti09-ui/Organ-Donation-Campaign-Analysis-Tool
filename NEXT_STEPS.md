@@ -26,13 +26,12 @@ escalation and governance-alert recomputation wait for the cron.
 
 The live API uses the same Google OAuth client as local development, with
 `https://odcat-api.vercel.app/api/oauth/google/callback` added as a redirect
-URI. The Google app is in **Testing** mode, so only the Gmail accounts listed
-under Google Auth Platform → Audience → **Test users** can use "Continue with
-Google" (up to 100). Add an account there before someone needs it.
+URI. The Google app was published on 26 Dec 2026 (**In production**), so any
+Google account can use "Continue with Google"; no test user list is needed.
 
-To open it to every Google account, the app must be published, which needs a
-privacy policy page on the site. Do not upload a logo: that triggers Google's
-verification review.
+Google does not show the ODCAT name on its sign-in page until the branding is
+verified (Google Auth Platform → Branding). This is optional and does not block
+sign-in. Do not upload a logo: that triggers Google's verification review.
 
 ### ☐ Change the demo passwords — after the defence
 
