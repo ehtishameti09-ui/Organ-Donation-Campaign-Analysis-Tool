@@ -307,6 +307,13 @@ class OrganController extends Controller
                 ['organ_id' => $organ->id, 'reference' => $organ->reference]);
         }
 
+        if (in_array($new, ['discarded', 'expired'], true) && $organ->recipient_user_id) {
+            Notifier::notifyAndEmail(User::find($organ->recipient_user_id), 'match_ended', 'Update on your transplant match',
+                "The {$organ->organ_type} matched to you can no longer be used, so this transplant will not go ahead. We are sorry.\n\n"
+                .'You are still on the waiting list and can be matched again. Your hospital can explain what happened.',
+                ['organ_id' => $organ->id]);
+        }
+
         ActivityLogger::logActivity('organ_' . $new, self::statusTitle($new),
             "{$organ->reference} → {$new}", ['actor_id' => $request->user()->id]);
         ActivityLogger::logAction($request->user()->id, 'organ_status_changed',

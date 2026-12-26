@@ -11,6 +11,7 @@ import { firstTextError, today } from '../utils/validation';
 import { generateRegistrationPDF, generateDonorCardPDF } from '../utils/pdfReport';
 import { ORGANS, formatOrgan } from '../utils/organs';
 import { CheckedInput, CheckedArea } from './CheckedField';
+import MatchStatus, { matchIsLive, matchReportRows } from './MatchStatus';
 
 /*
  * The dashboard a donor or a recipient sees: one clear next step, where they
@@ -368,15 +369,20 @@ const TIMELINE_TONES = { done: 'var(--accent)', action: 'var(--warning)', negati
 /** The case history, reloaded whenever `refreshKey` changes. */
 const useTimeline = (refreshKey) => {
   const [events, setEvents] = useState(null);
+  const [match, setMatch] = useState(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     let live = true;
-    getMyCaseTimelineViaAPI()
-      .then((d) => { if (live) { setEvents(d.events || []); setFailed(false); } })
+    const load = () => getMyCaseTimelineViaAPI()
+      .then((d) => { if (live) { setEvents(d.events || []); setMatch(d.match || null); setFailed(false); } })
       .catch(() => { if (live) setFailed(true); });
-    return () => { live = false; };
+    load();
+    // A page left open must not keep saying "waiting" after a match is approved.
+    const onShow = () => { if (document.visibilityState === 'visible') load(); };
+    document.addEventListener('visibilitychange', onShow);
+    return () => { live = false; document.removeEventListener('visibilitychange', onShow); };
   }, [refreshKey]);
-  return { events, failed };
+  return { events, match, failed };
 };
 
 /** What the hospital last asked for. Request-info notes live only in the history. */
@@ -875,7 +881,7 @@ const READINESS = (hospitalName) => [
   ['stand_in', 'users', 'Someone close to me knows I could be called', 'So they can help, and answer the phone if I cannot.'],
 ];
 
-const ReadyForTheCall = ({ user, hospitalName, onNavigate, onChanged }) => {
+const ReadyForTheCall = ({ user, matched, hospitalName, onNavigate, onChanged }) => {
   const [busy, setBusy] = useState(false);
   const [ticks, setTicks] = useState(() => ({ ...(user.readinessChecklist || {}) }));
   // The page can first render from a cached copy of the user; follow the saved
@@ -913,7 +919,8 @@ const ReadyForTheCall = ({ user, hospitalName, onNavigate, onChanged }) => {
   };
 
   return (
-    <Section title="Be ready for the call" sub="When an organ is offered, your hospital must reach you quickly" icon="phone"
+    <Section title={matched ? 'Get ready now' : 'Be ready for the call'}
+      sub={matched ? 'Tick these off so nothing holds you up' : 'When an organ is offered, your hospital must reach you quickly'} icon="phone"
       action={<span className={`badge ${done === items.length ? 'badge-green' : 'badge-amber'}`} style={{ textTransform: 'none' }}>{done} of {items.length} ready</span>}>
       <div role="progressbar" aria-valuemin={0} aria-valuemax={items.length} aria-valuenow={done} aria-label="Readiness"
         style={{ height: '6px', background: 'var(--surface3)', borderRadius: '999px', overflow: 'hidden', marginBottom: '14px' }}>
@@ -1127,6 +1134,10 @@ export const RecipientDashboard = ({ user, onNavigate, onUserUpdated }) => {
   const waiting = stage === 'approved' ? daysSince(user.submissionDate) : null;
   const changed = () => { onUserUpdated?.(); setRefreshKey((k) => k + 1); };
   const whose = guardian ? `${patient}'s` : 'your';
+  const match = stage === 'approved' ? timeline.match : null;
+  const transplanted = match?.stage === 'transplanted';
+  // A closed match says so above the usual "you are on the waiting list" card.
+  const replacesWaiting = match && match.stage !== 'fell_through';
 
   const next = {
     start: <NextStep icon="file" eyebrow="Next step" title={guardian ? `Complete ${patient}'s registration` : 'Complete your registration'}
@@ -1156,11 +1167,16 @@ export const RecipientDashboard = ({ user, onNavigate, onUserUpdated }) => {
           <span>Case for <strong style={{ color: 'var(--text1)' }}>{patient}</strong>, managed by {user.guardianName || user.name}{user.guardianRelationship ? ` (${user.guardianRelationship.toLowerCase()})` : ''}</span>
         </div>
       )}
-      {next}
+      {match && (
+        <MatchStatus ui={{ NextStep, Section, Modal, Icon }} match={match} patient={patient}
+          hospital={user.preferredHospital} hospitalName={hospitalName} onChanged={changed} />
+      )}
+      {/* While the first check is running, do not claim "waiting" to someone who has a match. */}
+      {!replacesWaiting && (stage !== 'approved' || timeline.events || timeline.failed) && next}
       <Journey stage={stage}
         steps={['Create account', guardian ? 'Submit the case' : 'Submit your case', 'Hospital review', 'On the waiting list']}
         dates={[fmtDate(user.registrationDate, { day: 'numeric', month: 'short' }), fmtDate(user.submissionDate, { day: 'numeric', month: 'short' })]}
-        onReport={['review', 'approved'].includes(stage) ? () => generateRegistrationPDF(user) : null} />
+        onReport={['review', 'approved'].includes(stage) ? () => generateRegistrationPDF(user, matchReportRows(match)) : null} />
 
       <div className="grid2" style={{ alignItems: 'stretch' }}>
         <Section title={guardian ? `${patient}'s case` : 'Your case'} sub="Recorded by your hospital" icon="file" style={{ height: 'calc(100% - 20px)' }}>
@@ -1178,12 +1194,12 @@ export const RecipientDashboard = ({ user, onNavigate, onUserUpdated }) => {
         <HospitalCard hospital={user.preferredHospital} />
       </div>
 
-      {stage === 'approved' && <ReadyForTheCall user={user} hospitalName={hospitalName} onNavigate={onNavigate} onChanged={changed} />}
+      {stage === 'approved' && !transplanted && <ReadyForTheCall user={user} matched={matchIsLive(match)} hospitalName={hospitalName} onNavigate={onNavigate} onChanged={changed} />}
       {['approved', 'review'].includes(stage) && user.preferredHospital && (
         <ReportChange hospitalName={hospitalName} patient={patient} refreshKey={refreshKey} onChanged={changed} />
       )}
 
-      {stage === 'approved' && (
+      {stage === 'approved' && !replacesWaiting && (
         <Section title="How the waiting list works" icon="info">
           <p style={{ fontSize: '13px', color: 'var(--text2)', lineHeight: 1.7, margin: 0 }}>
             Organs are not offered simply in the order people joined. Each offer weighs blood group and tissue match,

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   adminConfirmCaseViaAPI,
   doctorApproveCaseViaAPI,
@@ -15,6 +15,7 @@ import { firstTextError } from '../utils/validation';
 import HelpPanel from './HelpPanel';
 import Pagination, { usePagination } from './Pagination';
 import { CheckedArea } from './CheckedField';
+import PatientContact, { ContactBadge } from './PatientContact';
 
 const STAGE_META = {
   checklist: { label: 'Verification',   color: '#e8900a', hint: 'Checklist in progress' },
@@ -30,6 +31,8 @@ const FILTERS = [
   // First chip is the actionable queue: cases where the ball is in THIS
   // hospital's court, on either side of the offer.
   { id: 'awaiting_us', label: 'Needs You' },
+  // Approved, but the patient has not been reached or says they cannot come.
+  { id: 'patient',     label: 'Reach Patient' },
   { id: 'open',        label: 'All Open' },
   { id: 'checklist',   label: 'Verification' },
   { id: 'offer',       label: 'Offer Pending' },
@@ -145,15 +148,20 @@ const ApprovalBoard = ({ currentUser }) => {
   // carries can_act / can_answer_offer and the UI defers to those.
   const readOnly = board.read_only || (!isDoctor && !isAdminSide);
 
+  const latestLoad = useRef(0);
   const load = useCallback(async () => {
     if (supervisorOnly) { setLoading(false); return; }
+    // Only the newest request may fill the table: a slower answer for the
+    // previous filter must not replace the list now on screen.
+    const mine = ++latestLoad.current;
     setLoading(true);
     try {
-      setBoard(await getApprovalsViaAPI({ stage: filter, limit: 100 }));
+      const next = await getApprovalsViaAPI({ stage: filter, limit: 100 });
+      if (mine === latestLoad.current) setBoard(next);
     } catch (e) {
-      toast(e.message, 'error');
+      if (mine === latestLoad.current) toast(e.message, 'error');
     } finally {
-      setLoading(false);
+      if (mine === latestLoad.current) setLoading(false);
     }
   }, [filter, supervisorOnly]);
 
@@ -284,6 +292,7 @@ const ApprovalBoard = ({ currentUser }) => {
           <li><strong>Sequential sign-off</strong> — a doctor records the clinical sign-off first, then the hospital admin gives final confirmation. An admin cannot confirm a case the doctor has not signed. The same person cannot supply both signatures.</li>
           <li><strong>Notification</strong> — the moment a case is approved or rejected, both the recipient and the donor are notified in-app and by email. These notices are marked persistent, so the nightly feed cleanup leaves them alone.</li>
           <li><strong>Timing</strong> — the clock starts at allocation and stops at approval. Those durations feed the hospital comparison in the Performance tab.</li>
+          <li><strong>Reaching the patient</strong> — after approval the patient is asked to answer on their dashboard. If they stay silent, their hospital is alerted to phone them. Record every call on the case; <em>Reach Patient</em> lists everyone still to be reached, or who said they cannot come.</li>
         </ul>
 
         <p style={{ marginTop: '8px' }}><strong>Single vs. dual approval:</strong> dual (doctor + admin) is the default. A hospital or hospital admin can switch an individual case to single sign-off using the <em>Approval mode</em> toggle — useful where no doctor account is attached to the hospital. The toggle locks once a doctor has signed.</p>
@@ -334,6 +343,7 @@ const ApprovalBoard = ({ currentUser }) => {
           <div style={{ display: 'flex', gap: '6px', marginBottom: '10px', flexWrap: 'wrap' }}>
             {FILTERS.map(f => {
               const n = f.id === 'awaiting_us' ? awaitingUs
+                      : f.id === 'patient' ? (board.patients_to_reach || 0)
                       : f.id === 'open' ? openCount
                       : (counts[f.id] || 0);
               const active = filter === f.id;
@@ -408,7 +418,7 @@ const ApprovalBoard = ({ currentUser }) => {
                             <span style={{ fontSize: '11px', color: 'var(--text3)' }}>{done}/{tot}</span>
                           </div>
                         </td>
-                        <td><StageBadge stage={c.stage} /></td>
+                        <td><StageBadge stage={c.stage} /> <ContactBadge contact={c.patient_contact} /></td>
                         <td style={{ fontSize: '12px', color: 'var(--text2)' }}>{humanDuration(c.elapsed_seconds)}</td>
                       </tr>
                     );
@@ -440,6 +450,7 @@ const ApprovalBoard = ({ currentUser }) => {
               offerReason={offerReason}
               setOfferReason={setOfferReason}
               onClose={() => setSelected(null)}
+              onContactUpdated={(updated) => { setSelected(updated); load(); }}
               onToggleItem={toggleChecklistItem}
               onSetMode={(v) => act(() => setApprovalModeViaAPI(selected.id, v), v ? 'Dual sign-off required' : 'Switched to single sign-off')}
               onDoctorApprove={() => textOk(notes, 'Notes') && act(() => doctorApproveCaseViaAPI(selected.id, notes), 'Clinical sign-off recorded')}
@@ -485,7 +496,7 @@ const CaseDetail = ({
   c, busy, readOnly, isDoctor, isAdminSide, notes, setNotes,
   rejectOpen, setRejectOpen, rejectReason, setRejectReason,
   offerOpen, setOfferOpen, offerReason, setOfferReason,
-  onClose, onToggleItem, onSetMode, onDoctorApprove, onAdminConfirm, onReject, onRespondOffer,
+  onClose, onContactUpdated, onToggleItem, onSetMode, onDoctorApprove, onAdminConfirm, onReject, onRespondOffer,
 }) => {
   const outstanding = (c.checklist || []).filter(i => i.required && !i.checked).length;
   const gateOpen = c.checklist_complete;
@@ -550,6 +561,8 @@ const CaseDetail = ({
           <strong>Override justification from allocation:</strong> {c.decision.override_reason}
         </div>
       )}
+
+      <PatientContact key={c.id} c={c} canWrite={isDoctor || isAdminSide} onUpdated={onContactUpdated} />
 
       <div style={{ display: 'grid', gridTemplateColumns: '1.5fr 1fr', gap: '16px' }}>
         {/* Checklist */}

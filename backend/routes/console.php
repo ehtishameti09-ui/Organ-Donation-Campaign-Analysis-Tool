@@ -43,6 +43,13 @@ Schedule::command('offers:check-stalled')
     ->withoutOverlapping()
     ->runInBackground();
 
+// An approved match is no use if the patient does not know. When they have not
+// answered and nobody has recorded a call, their hospital is told to phone.
+Schedule::command('matches:check-replies')
+    ->everyFiveMinutes()
+    ->withoutOverlapping()
+    ->runInBackground();
+
 // Module 11 — governance alerts. The dashboard also re-evaluates when it is more
 // than a minute stale; this sweep is what raises alerts (and emails the critical
 // ones) when nobody has the page open. Five minutes matches the other sweeps:

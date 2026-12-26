@@ -48,6 +48,12 @@ return [
     'offer_escalation_min_minutes' => 30,
 
     /*
+     * Once a match is approved, how long the patient has to answer on the website
+     * before their hospital is told to phone them.
+     */
+    'patient_reply_minutes' => 30,
+
+    /*
      |--------------------------------------------------------------------------
      | Module 8 — Cold ischemia limits (minutes)
      |--------------------------------------------------------------------------

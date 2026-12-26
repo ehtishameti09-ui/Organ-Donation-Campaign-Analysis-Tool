@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Activity;
+use App\Models\CaseApproval;
 use App\Models\Document;
 use App\Models\Notification;
 use App\Models\PatientReport;
@@ -12,6 +13,8 @@ use App\Rules\MeaningfulText;
 use App\Rules\PersonName;
 use App\Rules\ValidPhone;
 use App\Services\ActivityLogger;
+use App\Services\MatchJourney;
+use App\Services\Notifier;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -307,6 +310,72 @@ class MyCaseController extends Controller
         return response()->json(['message' => 'Your hospital has been told.', 'summary' => $summary, 'report' => $report->toCard(false)]);
     }
 
+    /**
+     * POST /api/me/recipient/match-response — "I've seen this, I'm ready", or
+     * "I can't come". The patient can change their answer until surgery starts;
+     * saying they cannot come closes nothing, it tells staff to phone them.
+     */
+    public function matchResponse(Request $request): JsonResponse
+    {
+        $user = $this->recipient($request);
+        $data = $request->validate([
+            'response' => ['required', Rule::in(['ready', 'cannot_come'])],
+            'reason'   => ['required_if:response,cannot_come', 'nullable', Rule::in(array_keys(CaseApproval::PATIENT_REASONS))],
+            'note'     => ['required_if:reason,other', 'nullable', 'string', 'max:500', MeaningfulText::freeText()],
+        ], [
+            'reason.required_if' => 'Please say why you cannot come.',
+            'note.required_if'   => 'Please describe the reason.',
+        ]);
+
+        $case = MatchJourney::answerable($user);
+        if (!$case) {
+            abort(422, 'There is no match waiting for your answer. Please refresh the page, or call your hospital.');
+        }
+
+        $ready = $data['response'] === 'ready';
+        if ($ready && $case->patient_response === 'ready') {
+            return response()->json(['message' => 'Your hospital already knows you are ready.', 'match' => MatchJourney::current($user)]);
+        }
+
+        $case->update([
+            'patient_response'        => $data['response'],
+            'patient_response_reason' => $ready ? null : $data['reason'],
+            'patient_response_note'   => $ready || empty($data['note']) ? null : trim($data['note']),
+            'patient_responded_at'    => now(),
+        ]);
+
+        $type = $ready ? 'patient_ready' : 'patient_cannot_come';
+        ActivityLogger::logActivity($type, $ready ? 'Matched patient is ready' : 'Matched patient cannot come', $user->name, [
+            'user_id' => $user->id, 'actor_id' => $user->id, 'scope_hospital_id' => $case->patientHospitalId(),
+            'metadata' => ['approval_id' => $case->id],
+        ]);
+        ActivityLogger::logAction($user->id, $type, null, ['approval_id' => $case->id, 'reason' => $case->patient_response_reason]);
+
+        $meta = ['approval_id' => $case->id, 'patient_id' => $user->id];
+        $hospital = User::find($case->patientHospitalId());
+        if ($ready) {
+            Notifier::persistent($hospital?->id, $type, 'Your matched patient is ready',
+                "{$this->patientLabel($user)} has seen their match and says they are ready (case #{$case->id}).", $meta);
+        } else {
+            $why = $case->patientReasonLabel().($case->patient_response_note ? ". {$case->patient_response_note}" : '');
+            Notifier::persistent($hospital?->id, $type, 'URGENT: your matched patient cannot come',
+                "{$this->patientLabel($user)} (case #{$case->id}): {$why}\n\nPlease phone them now and decide what to do about the organ.", $meta);
+            // Email leaves the system, so it carries the case number and no health details.
+            Notifier::email($hospital?->email, 'URGENT: your matched patient cannot come',
+                "The patient on case #{$case->id} says they cannot come. Open the case on the Approval Board to see why, and phone them now.");
+            if ($case->isCrossHospital()) {
+                Notifier::persistent((int) $case->hospital_id, $type, 'The matched patient may not be able to come',
+                    "The patient on case #{$case->id} has told their hospital they cannot come. Their hospital is contacting them; please speak to it before moving the organ.",
+                    ['approval_id' => $case->id]);
+            }
+        }
+
+        return response()->json([
+            'message' => $ready ? 'Thank you. Your hospital knows you are ready.' : 'Your hospital has been told and will phone you. If you can, call them now.',
+            'match'   => MatchJourney::current($user->fresh()),
+        ]);
+    }
+
     /** GET /api/me/recipient/reports — what you have told your hospital, and whether they have seen it. */
     public function myReports(Request $request): JsonResponse
     {
@@ -354,7 +423,7 @@ class MyCaseController extends Controller
     {
         $user = $request->user();
         if (!in_array($user->role, ['donor', 'recipient'], true)) {
-            return response()->json(['events' => []]);
+            return response()->json(['events' => [], 'match' => null]);
         }
 
         $profile = $user->role === 'donor' ? $user->donorProfile : $user->recipientProfile;
@@ -405,12 +474,21 @@ class MyCaseController extends Controller
                 });
         }
 
+        if ($user->role === 'recipient') {
+            foreach (MatchJourney::events($user) as [$at, $title, $tone, $detail]) {
+                $add($at, $title, $tone, $detail);
+            }
+        }
+
         // Newest first. Events are added in case order, so within the same second
         // the one added later (e.g. "approved" after "submitted") goes on top.
         $events = array_reverse($events);
         usort($events, fn ($a, $b) => strcmp($b['at'], $a['at']));
 
-        return response()->json(['events' => array_slice($events, 0, 50)]);
+        return response()->json([
+            'events' => array_slice($events, 0, 50),
+            'match'  => $user->role === 'recipient' ? MatchJourney::current($user) : null,
+        ]);
     }
 
     // ---- helpers ------------------------------------------------------------

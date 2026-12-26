@@ -85,6 +85,11 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('patient-reports', function ($request) {
             return Limit::perHour(10)->by('patient-report:'.($request->user()?->id ?: $request->ip()));
         });
+        // Kept apart from patient-reports: someone who has sent many updates must
+        // still be able to answer about their match.
+        RateLimiter::for('match-response', function ($request) {
+            return Limit::perHour(20)->by('match-response:'.($request->user()?->id ?: $request->ip()));
+        });
         RateLimiter::for('document-uploads', function ($request) {
             return Limit::perHour(60)->by('document-upload:'.($request->user()?->id ?: $request->ip()));
         });

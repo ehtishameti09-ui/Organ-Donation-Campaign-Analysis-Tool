@@ -491,6 +491,8 @@ database and each page opened as each role. Pinned by `SystemAuditTest`.
 | 36 | Surgery bookings could be duplicated, put in the past or linked to the wrong organ | **Medium** |
 | 37 | Any hospital could change the allocation policy the whole network ranks with, or allocate from a run under another policy | **High** — now the super admin only; hospitals can read it and simulate, and are notified when it changes |
 | 38 | Form fields were checked only on submit, and unevenly: letters in phone fields, numbers or random letters as job titles, hospital numbers in any format, a staff phone the server never checked | **Medium** — every field is checked as it is typed (`CheckedField.jsx`) and again on the server; `tests/field-cases.json` tests both sides with the same values |
+| 39 | After a match was approved the patient's dashboard, case history and PDF still said "on the waiting list", and nobody could tell whether the patient had been reached | **High** — all three now read one source (`MatchJourney.php`): match, surgery, transplant, follow-up. The patient answers "I'm ready" or "I can't come"; staff record phone calls on the Approval Board and are alerted after 30 minutes without a reply. Nothing is shown before final approval, and never the donor or the donor's hospital |
+| 40 | The patient was not told when their surgery was cancelled, their matched organ was lost, or a completed booking recorded their transplant | **Medium** — each now sends an in-app notification and an email |
 
 ## The two that mattered most
 

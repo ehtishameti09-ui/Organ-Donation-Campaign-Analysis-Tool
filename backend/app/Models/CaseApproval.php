@@ -2,9 +2,12 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 /**
  * Module 7 — a governed approval for one allocation decision.
@@ -42,6 +45,7 @@ class CaseApproval extends Model
         'admin_id', 'admin_confirmed_at', 'admin_notes',
         'rejected_by', 'rejected_at', 'rejection_reason',
         'allocated_at', 'approved_at', 'approval_seconds',
+        'patient_response', 'patient_response_reason', 'patient_response_note', 'patient_responded_at',
     ];
 
     protected function casts(): array
@@ -56,6 +60,8 @@ class CaseApproval extends Model
             'rejected_at'         => 'datetime',
             'allocated_at'        => 'datetime',
             'approved_at'         => 'datetime',
+            'patient_responded_at' => 'datetime',
+            'patient_chased_at'   => 'datetime',
         ];
     }
 
@@ -133,6 +139,68 @@ class CaseApproval extends Model
 
         return $this->requires_multi_user ? 'doctor' : 'admin';
     }
+
+    // ---- reaching the patient ------------------------------------------------
+
+    /** Why a patient says they cannot come. Must match MyCaseDashboard.jsx. */
+    public const PATIENT_REASONS = [
+        'unwell'    => 'Unwell (infection or fever)',
+        'admitted'  => 'In another hospital',
+        'away'      => 'Away from home',
+        'transport' => 'No way to get there',
+        'other'     => 'Another reason',
+    ];
+
+    public static function patientReplyMinutes(): int
+    {
+        return (int) config('governance.patient_reply_minutes', 30);
+    }
+
+    /** The hospital that looks after the patient, and so the one that contacts them. */
+    public function patientHospitalId(): int
+    {
+        return (int) ($this->recipient_hospital_id ?? $this->hospital_id);
+    }
+
+    public function patientReasonLabel(): ?string
+    {
+        return self::PATIENT_REASONS[$this->patient_response_reason] ?? null;
+    }
+
+    /** Approved, and neither transplanted, called off, nor in theatre yet. */
+    public function scopeMatchLive(Builder $q): Builder
+    {
+        return $q->where('stage', 'approved')
+            ->whereNotNull('recipient_user_id')
+            ->whereDoesntHave('organRecord', fn ($o) => $o->whereIn('status', Organ::TERMINAL))
+            ->whereDoesntHave('bookings', fn ($b) => $b->whereIn('status', ['in_progress', 'completed']));
+    }
+
+    public function isMatchLive(): bool
+    {
+        return $this->stage === 'approved'
+            && $this->recipient_user_id !== null
+            && !$this->organRecord?->isTerminal()
+            && !$this->bookings->contains(fn ($b) => in_array($b->status, ['in_progress', 'completed'], true));
+    }
+
+    public function scopeForPatientHospital(Builder $q, int $hospitalId): Builder
+    {
+        return $q->whereRaw('COALESCE(recipient_hospital_id, hospital_id) = ?', [$hospitalId]);
+    }
+
+    /** Staff still have something to do: nobody has reached the patient, or they cannot come. */
+    public function scopePatientToReach(Builder $q): Builder
+    {
+        return $q->matchLive()->where(fn ($w) => $w
+            ->where('patient_response', 'cannot_come')
+            ->orWhere(fn ($x) => $x->whereNull('patient_response')
+                ->whereDoesntHave('calls', fn ($c) => $c->where('outcome', 'answered'))));
+    }
+
+    public function calls(): HasMany       { return $this->hasMany(CaseContactCall::class); }
+    public function bookings(): HasMany    { return $this->hasMany(SurgeryBooking::class); }
+    public function organRecord(): HasOne  { return $this->hasOne(Organ::class)->latest('id'); }
 
     public function decision(): BelongsTo   { return $this->belongsTo(AllocationDecision::class, 'allocation_decision_id'); }
     public function donor(): BelongsTo      { return $this->belongsTo(User::class, 'donor_user_id'); }

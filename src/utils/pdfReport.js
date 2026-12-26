@@ -4,7 +4,8 @@ import { ageLabelFromDOB } from './auth.js';
 // so a name like <img onerror=...> prints as text instead of running.
 export const escHtml = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-export const generateRegistrationPDF = (user) => {
+// matchRows: [label, value] pairs from matchReportRows(), on a patient's own report.
+export const generateRegistrationPDF = (user, matchRows = []) => {
   const isDonor = user.role === 'donor';
   const title = isDonor ? 'Organ Donor Registration Report' : 'Organ Recipient Registration Report';
   const today = new Date().toLocaleDateString('en-PK', { year: 'numeric', month: 'long', day: 'numeric' });
@@ -539,6 +540,8 @@ export const generateRegistrationPDF = (user) => {
       row('Days on Waitlist', user.daysOnWaitlist ? `${user.daysOnWaitlist} days` : null),
       row('Consent Acknowledged', user.consentSigned ? '✓ Acknowledged in app' : 'Pending'),
     ])}
+
+    ${section('🫀', 'Transplant Match', matchRows.map(([label, value]) => row(label, value)))}
 
     ${section('🩻', 'Medical Background', [
       row('Medical History', user.medicalHistory),

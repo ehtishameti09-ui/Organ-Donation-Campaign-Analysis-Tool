@@ -84,6 +84,7 @@ Quick sanity check that the data looks alive:
 ```bash
 php artisan organs:check-cold-chain --dry-run
 php artisan offers:check-stalled --dry-run   # unanswered organ offers
+php artisan matches:check-replies --dry-run # matched patients nobody has reached
 ```
 
 ---

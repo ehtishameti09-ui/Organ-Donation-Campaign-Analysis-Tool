@@ -16,7 +16,7 @@ class CronEndpointTest extends TestCase
 
     private const KEY = 'test-cron-key-0123456789';
 
-    private const FIVE_MINUTE_JOBS = ['organs:check-cold-chain', 'offers:check-stalled', 'governance:evaluate'];
+    private const FIVE_MINUTE_JOBS = ['organs:check-cold-chain', 'offers:check-stalled', 'matches:check-replies', 'governance:evaluate'];
 
     public function test_the_endpoint_does_not_exist_without_a_configured_secret(): void
     {

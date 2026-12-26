@@ -314,8 +314,8 @@ the app is unaffected.
 
 ### Scheduled sweeps only run while awake
 
-`organs:check-cold-chain` and `offers:check-stalled` are set to run every five
-minutes, via `schedule:work` inside the container. A sleeping instance runs
+`organs:check-cold-chain`, `offers:check-stalled` and `matches:check-replies` are
+set to run every five minutes, via `schedule:work` inside the container. A sleeping instance runs
 nothing. If timely alerting matters, either keep the instance awake as above, or
 set `RUN_SCHEDULER=false` and drive the commands from an external cron.
 

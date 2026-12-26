@@ -132,6 +132,7 @@ Route::middleware(['auth:sanctum', 'verified.email', 'not.banned', 'audit'])->gr
     Route::patch('/me/donor/next-of-kin', [MyCaseController::class, 'updateNextOfKin'])->name('me.donor.next-of-kin');
     Route::patch('/me/recipient/readiness', [MyCaseController::class, 'updateReadiness'])->name('me.recipient.readiness');
     Route::post('/me/recipient/report-change', [MyCaseController::class, 'reportChange'])->middleware('throttle:patient-reports')->name('me.recipient.report-change');
+    Route::post('/me/recipient/match-response', [MyCaseController::class, 'matchResponse'])->middleware('throttle:match-response')->name('me.recipient.match-response');
     Route::get('/me/recipient/reports', [MyCaseController::class, 'myReports'])->name('me.recipient.reports');
     Route::post('/me/recipient/reports/{report}/resolve', [MyCaseController::class, 'resolveReport'])->middleware('throttle:patient-reports')->name('me.recipient.reports.resolve');
     Route::get('/patient-reports', [PatientReportController::class, 'index'])->name('patient-reports.index');
@@ -199,6 +200,7 @@ Route::middleware(['auth:sanctum', 'verified.email', 'not.banned', 'audit'])->gr
     Route::post('/approvals/{id}/offer-respond', [CaseApprovalController::class, 'respondToOffer'])->whereNumber('id')->name('approvals.offer-respond');
     Route::post('/approvals/{id}/doctor-approve',[CaseApprovalController::class, 'doctorApprove'])->whereNumber('id')->name('approvals.doctor-approve');
     Route::post('/approvals/{id}/admin-confirm', [CaseApprovalController::class, 'adminConfirm'])->whereNumber('id')->name('approvals.admin-confirm');
+    Route::post('/approvals/{id}/calls',         [CaseApprovalController::class, 'logCall'])->whereNumber('id')->name('approvals.calls');
     Route::post('/approvals/{id}/reject',        [CaseApprovalController::class, 'reject'])->whereNumber('id')->name('approvals.reject');
 
     // Module 8 — Organ Lifecycle & Cold Chain. Same scoping contract as the

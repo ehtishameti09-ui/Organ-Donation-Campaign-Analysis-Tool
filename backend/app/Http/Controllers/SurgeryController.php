@@ -423,7 +423,19 @@ class SurgeryController extends Controller
                 $organ->update(['status' => 'transplanted', 'transplanted_at' => now()]);
                 \App\Models\OrganEvent::record($organ->id, 'transplanted', 'Transplanted',
                     "Recorded automatically on completion of surgery booking #{$b->id}.", $request->user()->id);
+                if ($organ->recipient_user_id) {
+                    Notifier::notifyAndEmail(User::find($organ->recipient_user_id), 'transplant_complete', 'Your transplant has been recorded',
+                        "Your {$organ->organ_type} transplant has been recorded as complete. Your care team will follow up with you on recovery and aftercare.",
+                        ['organ_id' => $organ->id, 'reference' => $organ->reference]);
+                }
             }
+        }
+
+        if ($data['status'] === 'cancelled' && $b->recipient_user_id) {
+            Notifier::notifyAndEmail(User::find($b->recipient_user_id), 'surgery_cancelled', 'Your surgery date has been cancelled',
+                'Your transplant surgery on '.$b->scheduled_start->format('l, j F Y \a\t H:i')." has been cancelled.\n\n"
+                .'Please do not travel for that date. Your hospital will call you about what happens next.',
+                ['booking_id' => $b->id]);
         }
 
         ActivityLogger::logActivity('surgery_' . $data['status'], 'Surgery ' . $data['status'],

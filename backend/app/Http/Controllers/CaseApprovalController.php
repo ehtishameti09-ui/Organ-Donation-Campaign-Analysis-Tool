@@ -5,9 +5,11 @@ namespace App\Http\Controllers;
 use App\Models\AllocationDecision;
 use App\Models\AllocationRun;
 use App\Models\CaseApproval;
+use App\Models\CaseContactCall;
 use App\Models\User;
 use App\Services\ActivityLogger;
 use App\Services\MatchState;
+use App\Services\PatientReplyMonitor;
 use App\Support\DataCache;
 use App\Services\Notifier;
 use Illuminate\Http\JsonResponse;
@@ -131,7 +133,8 @@ class CaseApprovalController extends Controller
 
         $approval = CaseApproval::with([
             'donor:id,name,email,unique_id',
-            'recipient:id,name,email,unique_id',
+            'recipient:id,name,email,unique_id,phone', 'recipient.recipientProfile',
+            'calls.caller:id,name', 'organRecord', 'bookings',
             'doctor:id,name', 'admin:id,name', 'rejecter:id,name', 'offerResponder:id,name',
             'hospital:id,name', 'recipientHospital:id,name',
             'decision:id,selected_rank,was_override,override_reason,created_at',
@@ -191,11 +194,15 @@ class CaseApprovalController extends Controller
         $scope = $this->scope($request, false);
 
         $data = $request->validate([
-            'stage' => 'sometimes|in:checklist,offer,doctor,admin,approved,rejected,declined,open,awaiting_us',
+            'stage' => 'sometimes|in:checklist,offer,doctor,admin,approved,rejected,declined,open,awaiting_us,patient',
             'side'  => 'sometimes|in:donor,recipient',
             'page'  => 'sometimes|integer|min:1',
             'limit' => 'sometimes|integer|min:1|max:100',
         ]);
+
+        // The same check the scheduled sweep makes, so an unanswered match is
+        // flagged even when the scheduler is not running.
+        if ($scope !== null) app(PatientReplyMonitor::class)->sweep($scope);
 
         // A case is ours if we are on either side of it.
         $mine = fn ($q) => $q->where(function ($w) use ($scope) {
@@ -206,6 +213,7 @@ class CaseApprovalController extends Controller
             'donor:id,name,unique_id', 'recipient:id,name,unique_id',
             'doctor:id,name', 'admin:id,name', 'rejecter:id,name',
             'hospital:id,name', 'recipientHospital:id,name',
+            'calls', 'organRecord', 'bookings',
         ])->when($scope !== null, $mine);
 
         if (!empty($data['side']) && $scope !== null) {
@@ -227,6 +235,8 @@ class CaseApprovalController extends Controller
                   ->orWhere(fn ($x) => $x->where('hospital_id', $scope)
                                          ->whereIn('stage', ['checklist', 'doctor', 'admin']));
             });
+        } elseif ($stage === 'patient') {
+            $q->patientToReach()->when($scope !== null, fn ($w) => $w->forPatientHospital($scope));
         } elseif ($stage && !in_array($stage, ['open', 'awaiting_us'], true)) {
             $q->where('stage', $stage);
         }
@@ -258,6 +268,7 @@ class CaseApprovalController extends Controller
             'data'         => $rows->map(fn ($a) => $this->present($a, $this->sideFor($a, $scope))),
             'counts'       => $counts,
             'awaiting_us'  => $awaitingUs,
+            'patients_to_reach' => $scope === null ? 0 : CaseApproval::patientToReach()->forPatientHospital($scope)->count(),
             'total'        => $total,
             'page'         => $page,
             'limit'        => $limit,
@@ -671,6 +682,51 @@ class CaseApprovalController extends Controller
     }
 
     /**
+     * POST /api/approvals/{id}/calls — record a phone call to the patient.
+     *
+     * Only the hospital that looks after the patient calls them, so only it can
+     * record a call. The time is the server's: a log of who was reached, and
+     * when, is worth nothing if the caller can type the time.
+     */
+    public function logCall(Request $request, int $id): JsonResponse
+    {
+        $data = $request->validate([
+            'outcome' => ['required', \Illuminate\Validation\Rule::in(CaseContactCall::OUTCOMES)],
+            'note'    => ['nullable', 'string', 'max:500', MeaningfulText::freeText()],
+        ]);
+        [$approval, $side] = $this->findScoped($request, $id, true);
+        $user = $request->user();
+
+        if (!$this->looksAfterPatient($approval, $side)) {
+            return response()->json(['message' => 'The patient belongs to the receiving hospital, so its staff make and record the calls.'], 403);
+        }
+        if (!$approval->isMatchLive()) {
+            return response()->json(['message' => 'Calls can only be recorded while an approved match is still waiting for surgery.'], 422);
+        }
+
+        $call = CaseContactCall::create([
+            'case_approval_id' => $approval->id,
+            'called_by'        => $user->id,
+            'outcome'          => $data['outcome'],
+            'note'             => !empty($data['note']) ? trim($data['note']) : null,
+        ]);
+
+        if ($call->outcome === 'no_answer' && $approval->patient_response === null) {
+            Notifier::notifyAndEmail(User::find($approval->recipient_user_id), 'missed_call', 'Your hospital tried to call you',
+                'Your hospital phoned you about your transplant and could not reach you. Please call them back now, or open your ODCAT dashboard and answer there.',
+                ['approval_id' => $approval->id]);
+        }
+
+        ActivityLogger::logActivity('patient_called', $call->outcome === 'answered' ? 'Patient reached by phone' : 'Patient did not answer the phone',
+            "Case #{$approval->id}", ['actor_id' => $user->id]);
+        ActivityLogger::logAction($user->id, 'patient_called', null, ['approval_id' => $approval->id, 'outcome' => $call->outcome]);
+
+        [$approval, $side] = $this->findScoped($request, $id, true);
+
+        return response()->json(['data' => $this->present($approval, $side, true)]);
+    }
+
+    /**
      * GET /api/approvals/metrics — approval time tracking + hospital comparison (7.4).
      *
      * Reads the materialised approval_seconds column, so this is one grouped read
@@ -905,7 +961,9 @@ class CaseApprovalController extends Controller
 
         if ($outcome === 'approved') {
             Notifier::notifyAndEmail($recipient, 'case_approved', 'Your transplant case has been approved',
-                "Good news — the hospital approval board has cleared your {$organ} transplant case. Your transplant team will be in touch with next steps and scheduling.", $meta);
+                "Good news — the hospital approval board has cleared your {$organ} transplant case.\n\n"
+                . 'Please open your ODCAT dashboard now and tap "I\'ve seen this, I\'m ready", or tell your hospital you cannot come. '
+                . 'Keep your phone on: your transplant team will call you with the next steps.', $meta);
 
             Notifier::notifyAndEmail($donor, 'case_approved', 'Donation match approved',
                 "The hospital approval board has cleared the {$organ} donation match associated with your record. Thank you for your gift.", $meta);
@@ -1050,6 +1108,7 @@ class CaseApprovalController extends Controller
             'can_act'             => $isDonorSide && !$a->isTerminal() && $a->stage !== 'offer',
             'can_answer_offer'    => $side === 'recipient' && $a->stage === 'offer',
             'awaiting_offer'      => $a->stage === 'offer',
+            'patient_contact'     => $a->stage === 'approved' ? $this->patientContact($a, $side, $full) : null,
         ];
 
         if ($full) {
@@ -1065,6 +1124,58 @@ class CaseApprovalController extends Controller
                 // internal justification is not theirs to read.
                 'override_reason' => $isDonorSide ? $a->decision->override_reason : null,
             ] : null;
+        }
+
+        return $out;
+    }
+
+    /** The patient's own hospital, whichever side of the offer it is on. */
+    private function looksAfterPatient(CaseApproval $a, string $side): bool
+    {
+        return $side === 'recipient' || ($side === 'donor' && !$a->isCrossHospital());
+    }
+
+    /**
+     * Whether the patient knows, and what staff should do about it.
+     *
+     * Both hospitals see whether the patient is coming, because both are moving
+     * an organ on the strength of it. The reason, the phone number and the call
+     * notes are the patient's own hospital's business.
+     */
+    private function patientContact(CaseApproval $a, string $side, bool $full): array
+    {
+        $own  = $this->looksAfterPatient($a, $side);
+        $live = $a->isMatchLive();
+        $last = $a->calls->sortByDesc('id')->first();
+        $spoken = $a->calls->contains('outcome', 'answered');
+
+        $out = [
+            'live'         => $live,
+            'response'     => $a->patient_response,
+            'responded_at' => optional($a->patient_responded_at)?->toIso8601String(),
+            'reached'      => $a->patient_response !== null || $spoken,
+            // Nobody has reached them and the time allowed has passed.
+            'overdue'      => $live && $a->patient_response === null && !$spoken
+                && $a->approved_at?->lte(now()->subMinutes(CaseApproval::patientReplyMinutes())),
+            'reply_minutes' => CaseApproval::patientReplyMinutes(),
+            'call_count'   => $a->calls->count(),
+            'last_call'    => $last ? ['outcome' => $last->outcome, 'at' => $last->created_at->toIso8601String()] : null,
+            'can_log_call' => $own && $live,
+        ];
+
+        if ($full && $own) {
+            $rp = $a->recipient?->recipientProfile;
+            $guardian = $rp?->account_type === 'guardian';
+            $out += [
+                'reason'   => $a->patientReasonLabel(),
+                'note'     => $a->patient_response_note,
+                'phone'    => $guardian ? ($rp->guardian_phone ?: $a->recipient->phone) : $a->recipient?->phone,
+                'ask_for'  => $guardian ? "{$a->recipient->name}, guardian of {$rp->patient_name}" : $a->recipient?->name,
+                'calls'    => $a->calls->sortByDesc('id')->values()->map(fn ($c) => [
+                    'id' => $c->id, 'outcome' => $c->outcome, 'note' => $c->note,
+                    'at' => $c->created_at->toIso8601String(), 'by' => $c->caller?->name,
+                ]),
+            ];
         }
 
         return $out;

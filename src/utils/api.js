@@ -1190,6 +1190,12 @@ export const adminConfirmCaseViaAPI = async (id, notes = '') =>
     method: 'POST', body: { notes }, fallback: 'Failed to confirm the case',
   });
 
+// outcome: 'answered' or 'no_answer'. The server records who called and when.
+export const logPatientCallViaAPI = async (id, outcome, note = '') =>
+  approvalRequest(`/${id}/calls`, {
+    method: 'POST', body: { outcome, note }, fallback: 'Failed to record the call',
+  });
+
 export const rejectCaseViaAPI = async (id, reason) =>
   approvalRequest(`/${id}/reject`, {
     method: 'POST', body: { reason }, fallback: 'Failed to reject the case',
@@ -1436,6 +1442,8 @@ export const confirmMyContactDetailsViaAPI = () => myCaseRequest('POST', '/me/re
 export const updateMyNextOfKinViaAPI = (kin) => myCaseRequest('PATCH', '/me/donor/next-of-kin', kin);
 export const updateMyReadinessViaAPI = (items) => myCaseRequest('PATCH', '/me/recipient/readiness', { items });
 export const reportMyCaseChangeViaAPI = (change) => myCaseRequest('POST', '/me/recipient/report-change', change);
+// response: 'ready' or 'cannot_come' (with reason, and a note for 'other').
+export const respondToMyMatchViaAPI = (body) => myCaseRequest('POST', '/me/recipient/match-response', body);
 export const getMyReportsViaAPI = () => myCaseRequest('GET', '/me/recipient/reports');
 export const resolveMyReportViaAPI = (id) => myCaseRequest('POST', `/me/recipient/reports/${id}/resolve`, {});
 

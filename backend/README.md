@@ -129,6 +129,7 @@ Defined in [`routes/console.php`](routes/console.php):
 | --- | --- | --- |
 | `organs:check-cold-chain` | every 5 min | Warns when an organ nears or passes its cold ischemia limit |
 | `offers:check-stalled` | every 5 min | Flags organ offers nobody has answered in time |
+| `matches:check-replies` | every 5 min | Tells a hospital to phone a matched patient who has not replied within 30 minutes |
 | `governance:evaluate` | every 5 min | Recomputes the governance alerts for every hospital |
 | `activity:purge-daily` | daily 00:05 | Archives and clears the previous days' activity feed (the audit trail is kept) |
 | `sanctum:prune-expired` | daily 03:30 | Deletes expired sign-in tokens |
