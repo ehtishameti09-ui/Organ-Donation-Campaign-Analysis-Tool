@@ -426,6 +426,11 @@ const PublicPortal = ({ embedded = false, onSignIn, onRegisterDonor }) => {
           </section>
         )}
       </main>
+      {!embedded && (
+        <footer style={{ padding: '20px', textAlign: 'center', fontSize: '13px', color: 'var(--text2)' }}>
+          <a href="/privacy.html">Privacy Policy</a> &nbsp;·&nbsp; <a href="/terms.html">Terms of Service</a>
+        </footer>
+      )}
     </div>
   );
 };
