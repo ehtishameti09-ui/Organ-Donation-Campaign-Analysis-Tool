@@ -29,7 +29,7 @@ class DocumentController extends Controller
         $data = $request->validate([
             'files' => ['required', 'array', 'min:1', 'max:10'],
             'files.*' => ['required', 'file', 'max:'.config('filesystems.document_max_kb', 10240), 'mimes:jpg,jpeg,png,webp,gif,pdf'],
-            'document_type' => ['required', 'string', 'max:60'],
+            'document_type' => ['required', 'string', 'max:60', 'regex:/^[A-Za-z0-9 _\-]+$/D'],
             'user_id' => ['nullable', 'integer', 'exists:users,id'],
         ], [
             'files.*.max' => 'Each file must be '.round(config('filesystems.document_max_kb', 10240) / 1024, 1).' MB or smaller.',
@@ -169,7 +169,7 @@ class DocumentController extends Controller
 
         $data = $request->validate([
             'status' => ['required', 'in:approved,rejected'],
-            'notes' => ['nullable', 'string', MeaningfulText::freeText()],
+            'notes' => ['nullable', 'string', 'max:2000', MeaningfulText::freeText()],
         ]);
         $document->update([
             'status' => $data['status'],

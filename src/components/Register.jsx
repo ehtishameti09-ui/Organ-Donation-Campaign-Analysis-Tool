@@ -3,8 +3,9 @@ import { registerUser, registerBasicAccount, addActivity, validateEmail, validat
 import VerifiedCredentialsStep from './VerifiedCredentialsStep';
 import GoogleAuthButton from './GoogleAuthButton';
 import { toast } from '../utils/toast';
-import { firstTextError } from '../utils/validation';
+import { firstTextError, formatHospitalNumber, formatPhone, hospitalNumberProblem, passwordProblem } from '../utils/validation';
 import { API_BASE } from '../config';
+import { CheckedInput } from './CheckedField';
 
 // ============================================================
 // HOSPITAL DOCUMENT CONFIG (only used for hospital flow now)
@@ -226,29 +227,14 @@ const Register = ({ onRegistrationSuccess, onBackToLogin }) => {
     );
   }, [step, accountType]);
 
-  const formatPKPhone = (value) => {
-    const digits = value.replace(/\D/g, '');
-    if (digits.startsWith('92')) {
-      const rest = digits.slice(2, 12);
-      if (rest.length <= 3) return `+92 ${rest}`;
-      return `+92 ${rest.slice(0, 3)} ${rest.slice(3)}`;
-    }
-    const local = digits.slice(0, 11);
-    if (local.length <= 4) return local;
-    return `${local.slice(0, 4)}-${local.slice(4)}`;
-  };
-
-  const formatHospitalId = (value) =>
-    value.toUpperCase().replace(/[^A-Z0-9\-\/]/g, '').slice(0, 30);
-
   const formatPersonName = (value) =>
     capitalizeName(value.replace(/\s{2,}/g, ' ').slice(0, 60));
 
   const handleInput = (e) => {
     const { name, value } = e.target;
     let formatted = value;
-    if (name === 'phone') formatted = formatPKPhone(value);
-    else if (name === 'registrationNumber' || name === 'licenseNumber') formatted = formatHospitalId(value);
+    if (name === 'phone') formatted = formatPhone(value);
+    else if (name === 'registrationNumber' || name === 'licenseNumber') formatted = formatHospitalNumber(value);
     else if (name === 'name' || name === 'contactPerson') formatted = formatPersonName(value);
     else if (name === 'email') formatted = value.toLowerCase().slice(0, 100);
     setFormData(prev => ({ ...prev, [name]: formatted }));
@@ -275,24 +261,8 @@ const Register = ({ onRegistrationSuccess, onBackToLogin }) => {
       toast(emailCheck.error, 'error'); return false;
     }
 
-    if (!formData.password) {
-      toast('Password is required.', 'error'); return false;
-    }
-    if (formData.password.length < 8) {
-      toast('Password must be at least 8 characters.', 'error'); return false;
-    }
-    if (!/[A-Z]/.test(formData.password)) {
-      toast('Password must contain at least one uppercase letter.', 'error'); return false;
-    }
-    if (!/[a-z]/.test(formData.password)) {
-      toast('Password must contain at least one lowercase letter.', 'error'); return false;
-    }
-    if (!/[0-9]/.test(formData.password)) {
-      toast('Password must contain at least one number.', 'error'); return false;
-    }
-    if (!/[!@#$%^&*()_+\-=\[\]{};':"\\|,.<>\/?]/.test(formData.password)) {
-      toast('Password must contain at least one special character (!@#$%^&*).', 'error'); return false;
-    }
+    const weak = passwordProblem(formData.password);
+    if (weak) { toast(weak, 'error'); return false; }
     if (formData.password !== formData.confirmPassword) {
       toast('Passwords do not match.', 'error'); return false;
     }
@@ -323,32 +293,9 @@ const Register = ({ onRegistrationSuccess, onBackToLogin }) => {
     const regNo = formData.registrationNumber.trim().toUpperCase();
     const licNo = formData.licenseNumber.trim().toUpperCase();
 
-    // Registration Number checks (matches backend: min 7, max 30, must have letters and digits)
-    if (regNo.length < 7) {
-      toast('Registration Number must be at least 7 characters.', 'error'); return false;
-    }
-    if (regNo.length > 30) {
-      toast('Registration Number is too long (max 30 characters).', 'error'); return false;
-    }
-    if (!/[A-Za-z]/.test(regNo)) {
-      toast('Registration Number must contain at least one letter.', 'error'); return false;
-    }
-    if (!/[0-9]/.test(regNo)) {
-      toast('Registration Number must contain at least one digit.', 'error'); return false;
-    }
-
-    // License Number checks (matches backend: min 7, max 30, must have letters and digits)
-    if (licNo.length < 7) {
-      toast('License Number must be at least 7 characters.', 'error'); return false;
-    }
-    if (licNo.length > 30) {
-      toast('License Number is too long (max 30 characters).', 'error'); return false;
-    }
-    if (!/[A-Za-z]/.test(licNo)) {
-      toast('License Number must contain at least one letter.', 'error'); return false;
-    }
-    if (!/[0-9]/.test(licNo)) {
-      toast('License Number must contain at least one digit.', 'error'); return false;
+    for (const [value, label] of [[regNo, 'Registration number'], [licNo, 'License number']]) {
+      const problem = hospitalNumberProblem(value);
+      if (problem) { toast(`${label}: ${problem}`, 'error'); return false; }
     }
 
     // Reg and license must not be identical
@@ -710,21 +657,21 @@ const Register = ({ onRegistrationSuccess, onBackToLogin }) => {
               <form onSubmit={handleHospitalNext}>
                 <div className="form-group">
                   <label className="form-label">Hospital / Institution Name *</label>
-                  <input className="form-input" name="hospitalName" value={formData.hospitalName}
+                  <CheckedInput kind="label" label="Hospital name" max={191} className="form-input" name="hospitalName" value={formData.hospitalName}
                     onChange={handleInput} placeholder="e.g. Combined Military Hospital (CMH)" required />
                 </div>
                 <div className="grid2">
                   <div className="form-group">
                     <label className="form-label">Registration Number *</label>
-                    <input className="form-input" name="registrationNumber" value={formData.registrationNumber}
+                    <CheckedInput kind="hospitalNumber" className="form-input" name="registrationNumber" value={formData.registrationNumber}
                       onChange={handleInput} placeholder="e.g. PHSA-2024-001" maxLength={30} required />
                     <div style={{ fontSize: '11px', color: 'var(--text3)', marginTop: '4px' }}>
-                      Format: CODE-YEAR-NUMBER · letters &amp; digits with dashes · min 7 chars
+                      Format: CODE-YEAR-NUMBER · letters &amp; digits joined by dashes
                     </div>
                   </div>
                   <div className="form-group">
                     <label className="form-label">License Number *</label>
-                    <input className="form-input" name="licenseNumber" value={formData.licenseNumber}
+                    <CheckedInput kind="hospitalNumber" className="form-input" name="licenseNumber" value={formData.licenseNumber}
                       onChange={handleInput} placeholder="e.g. LIC-PMDC-001" maxLength={30} required />
                     <div style={{ fontSize: '11px', color: 'var(--text3)', marginTop: '4px' }}>
                       Format: CODE-AUTHORITY-NUMBER · must be unique &amp; different from Reg #
@@ -733,12 +680,12 @@ const Register = ({ onRegistrationSuccess, onBackToLogin }) => {
                 </div>
                 <div className="form-group">
                   <label className="form-label">Full Address *</label>
-                  <input className="form-input" name="hospitalAddress" value={formData.hospitalAddress}
+                  <CheckedInput kind="text" label="Hospital address" max={500} className="form-input" name="hospitalAddress" value={formData.hospitalAddress}
                     onChange={handleInput} placeholder="Street address, City, Province" required />
                 </div>
                 <div className="form-group">
                   <label className="form-label">Phone Number *</label>
-                  <input className="form-input" name="phone" type="tel" value={formData.phone}
+                  <CheckedInput kind="phone" className="form-input" name="phone" type="tel" value={formData.phone}
                     onChange={handleInput} placeholder="051-XXXXXXX" required />
                 </div>
                 <button type="submit" className="btn btn-primary btn-full">Next: Upload Documents →</button>

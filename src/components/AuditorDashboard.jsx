@@ -1,5 +1,6 @@
 import { useState, useMemo, useEffect } from 'react';
 import { getAllUsers, getAuditLogs, getSecurityAlerts, getAppeals, getRecentActivities, getDonors, getRecipients, getVerificationMetrics } from '../utils/auth';
+import { CheckedInput } from './CheckedField';
 
 const AuditorDashboard = ({ currentUser }) => {
   const [activeTab, setActiveTab] = useState('overview');
@@ -219,10 +220,10 @@ const AuditorDashboard = ({ currentUser }) => {
               {logTypes.map(t => <option key={t} value={t}>{t.replace(/_/g, ' ')}</option>)}
             </select>
             <label style={{ fontSize: '11px', color: 'var(--text3)', display: 'flex', alignItems: 'center', gap: '4px' }}>
-              From <input type="date" className="form-input" value={dateFrom} onChange={e => setDateFrom(e.target.value)} style={{ width: '150px' }} />
+              From <CheckedInput kind="date" label="From" max={dateTo || undefined} type="date" className="form-input" value={dateFrom} onChange={e => setDateFrom(e.target.value)} style={{ width: '150px' }} />
             </label>
             <label style={{ fontSize: '11px', color: 'var(--text3)', display: 'flex', alignItems: 'center', gap: '4px' }}>
-              To <input type="date" className="form-input" value={dateTo} onChange={e => setDateTo(e.target.value)} style={{ width: '150px' }} />
+              To <CheckedInput kind="date" label="To" min={dateFrom || undefined} type="date" className="form-input" value={dateTo} onChange={e => setDateTo(e.target.value)} style={{ width: '150px' }} />
             </label>
             {(dateFrom || dateTo || logSearch || logFilter !== 'all') && (
               <button className="btn btn-xs btn-ghost" onClick={() => { setDateFrom(''); setDateTo(''); setLogSearch(''); setLogFilter('all'); }}>Clear</button>

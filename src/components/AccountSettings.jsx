@@ -2,28 +2,16 @@ import { useState, useEffect } from 'react';
 import {
   userSelfDeleteAccount,
   getNotifications, markNotificationRead, getUserActionLogs, getUserAppeals,
-  submitAppeal, uploadAdditionalHospitalDocuments, addActivity, capitalizeName, validateName, validateEmail, validatePhone
+  submitAppeal, uploadAdditionalHospitalDocuments, addActivity, capitalizeName, validateName, validatePhone
 } from '../utils/auth';
 import { updateUserViaAPI, changePasswordViaAPI, requestTwoFactorSetupCode, confirmTwoFactorSetup, disableTwoFactor, getMeViaAPI, uploadDocumentsViaAPI } from '../utils/api';
 import { toCsv } from '../utils/csv';
 import { toast } from '../utils/toast';
-import { firstTextError, passwordProblem } from '../utils/validation';
+import { firstTextError, formatHospitalNumber, formatPhone, hospitalNumberProblem, passwordProblem } from '../utils/validation';
 import { ORGANS as ORGANS_LIST } from '../utils/organs';
 import Pagination, { usePagination } from './Pagination';
 import DocumentViewer from './DocumentViewer';
-import { useEmailField, EmailFieldError } from './EmailField';
-
-const formatPKPhone = (value) => {
-  const digits = value.replace(/\D/g, '');
-  if (digits.startsWith('92')) {
-    const rest = digits.slice(2, 12);
-    if (rest.length <= 3) return `+92 ${rest}`;
-    return `+92 ${rest.slice(0, 3)} ${rest.slice(3)}`;
-  }
-  const local = digits.slice(0, 11);
-  if (local.length <= 4) return local;
-  return `${local.slice(0, 4)}-${local.slice(4)}`;
-};
+import { CheckedInput, CheckedArea } from './CheckedField';
 
 const DOCUMENT_CONFIG = {
   registrationCertificate: { label: 'Hospital Registration Certificate', required: true, maxSizeMB: 10, sample: '📋 Official registration from Health Ministry' },
@@ -98,7 +86,6 @@ const AccountSettings = ({ user, onUpdate, initialTab, onNavigate, onAccountDele
     licenseNumber: user.licenseNumber || '',
     hospitalAddress: user.hospitalAddress || '',
   });
-  const profileEmailCheck = useEmailField(profileData.email);
 
   const [pwdData, setPwdData] = useState({ current: '', newPwd: '', confirmPwd: '' });
 
@@ -262,12 +249,10 @@ const AccountSettings = ({ user, onUpdate, initialTab, onNavigate, onAccountDele
   }, []);
 
   const saveProfile = async () => {
-    const emailCheck = validateEmail(profileData.email);
-    if (!emailCheck.ok) { toast(emailCheck.error, 'error'); return; }
     const nameCheck = validateName(profileData.name);
     if (!nameCheck.ok) { toast(nameCheck.error, 'error'); return; }
     // Phone is optional in the profile; validate only when supplied.
-    if (profileData.phone && profileData.phone.trim()) {
+    if (profileData.phone && profileData.phone.trim() && profileData.phone !== user.phone) {
       const phoneCheck = validatePhone(profileData.phone);
       if (!phoneCheck.ok) { toast(phoneCheck.error, 'error'); return; }
     }
@@ -277,7 +262,6 @@ const AccountSettings = ({ user, onUpdate, initialTab, onNavigate, onAccountDele
 
     // Hospital-only validations
     if (user.role === 'hospital') {
-      const idPattern = /^[A-Z]{2,}[\-\/][A-Z0-9]+(?:[\-\/][A-Z0-9]+)+$/;
       const reg = (profileData.registrationNumber || '').trim().toUpperCase();
       const lic = (profileData.licenseNumber || '').trim().toUpperCase();
       const hospitalName = (profileData.hospitalName || '').trim();
@@ -299,12 +283,12 @@ const AccountSettings = ({ user, onUpdate, initialTab, onNavigate, onAccountDele
         toast('Hospital Address is required.', 'error');
         return;
       }
-      if (!idPattern.test(reg)) {
-        toast('Registration Number must follow format like PMDC-AKU-1985-001 (uppercase code + dashes + numbers, min 3 segments).', 'error');
+      if (reg !== (user.registrationNumber || '') && hospitalNumberProblem(reg)) {
+        toast(`Registration number: ${hospitalNumberProblem(reg)}`, 'error');
         return;
       }
-      if (!idPattern.test(lic)) {
-        toast('License Number must follow format like SHC-AKU-1985-LIC (uppercase code + dashes + numbers, min 3 segments).', 'error');
+      if (lic !== (user.licenseNumber || '') && hospitalNumberProblem(lic)) {
+        toast(`License number: ${hospitalNumberProblem(lic)}`, 'error');
         return;
       }
       if (reg === lic) {
@@ -659,27 +643,18 @@ const AccountSettings = ({ user, onUpdate, initialTab, onNavigate, onAccountDele
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
             <div className="form-group">
               <label className="form-label">Full Name *</label>
-              <input className="form-input" value={profileData.name}
+              <CheckedInput kind="name" label="Name" maxLength={60} className="form-input" value={profileData.name}
                 onChange={e => setProfileData(p => ({ ...p, name: capitalizeName(e.target.value) }))} />
             </div>
             <div className="form-group">
-              <label className="form-label">Email Address *</label>
-              <input className="form-input" type="email" value={profileData.email}
-                onChange={e => setProfileData(p => ({ ...p, email: e.target.value }))}
-                style={profileEmailCheck.borderStyle} />
-              <EmailFieldError check={profileEmailCheck} onAccept={v => setProfileData(p => ({ ...p, email: v }))} />
+              <label className="form-label">Email Address</label>
+              <input className="form-input" type="email" value={profileData.email} disabled readOnly />
+              <p className="form-hint">You sign in with this address, so it cannot be changed here.</p>
             </div>
             <div className="form-group">
               <label className="form-label">Phone Number</label>
-              <input className="form-input" type="tel" value={profileData.phone}
-                onChange={e => setProfileData(p => ({ ...p, phone: formatPKPhone(e.target.value) }))} placeholder="03XX-XXXXXXX" />
-              {(() => {
-                if (!profileData.phone || !profileData.phone.trim()) return null;
-                const c = validatePhone(profileData.phone);
-                return c.ok
-                  ? <div style={{ fontSize: '11px', color: 'var(--accent)', marginTop: '4px' }}>✓ {c.country} · {c.national}</div>
-                  : <div style={{ fontSize: '11px', color: 'var(--danger)', marginTop: '4px' }}>{c.error}</div>;
-              })()}
+              <CheckedInput kind="phone" className="form-input" type="tel" value={profileData.phone}
+                onChange={e => setProfileData(p => ({ ...p, phone: formatPhone(e.target.value) }))} placeholder="03XX-XXXXXXX" />
             </div>
 
             {user.role === 'donor' && (
@@ -722,44 +697,30 @@ const AccountSettings = ({ user, onUpdate, initialTab, onNavigate, onAccountDele
             )}
 
             {user.role === 'hospital' && (() => {
-              const idPattern = /^[A-Z]{2,}[\-\/][A-Z0-9]+(?:[\-\/][A-Z0-9]+)+$/;
-              const formatHospitalId = (v) => v.toUpperCase().replace(/[^A-Z0-9\-\/]/g, '');
-              const regOk = !profileData.registrationNumber || idPattern.test(profileData.registrationNumber);
-              const licOk = !profileData.licenseNumber || idPattern.test(profileData.licenseNumber);
               return (
                 <>
                   <div className="form-group" style={{ gridColumn: '1/-1' }}>
                     <label className="form-label">Hospital Name *</label>
-                    <input className="form-input" value={profileData.hospitalName}
+                    <CheckedInput kind="label" label="Hospital name" max={120} className="form-input" value={profileData.hospitalName}
                       onChange={e => setProfileData(p => ({ ...p, hospitalName: e.target.value }))} />
                   </div>
                   <div className="form-group">
                     <label className="form-label">Registration Number *</label>
-                    <input className="form-input" value={profileData.registrationNumber}
-                      onChange={e => setProfileData(p => ({ ...p, registrationNumber: formatHospitalId(e.target.value) }))}
-                      placeholder="e.g. PMDC-AKU-1985-001"
-                      style={{ borderColor: profileData.registrationNumber && !regOk ? 'var(--danger)' : undefined }} />
-                    <div style={{ fontSize: '11px', marginTop: '3px', color: profileData.registrationNumber && !regOk ? 'var(--danger)' : 'var(--text3)' }}>
-                      {profileData.registrationNumber && !regOk
-                        ? '⚠ Format invalid — use uppercase code + dashes (e.g. PMDC-AKU-1985-001)'
-                        : 'Format: uppercase code, dashes, numbers (PMDC/SHC/PHC/KPHC)'}
-                    </div>
+                    <CheckedInput kind="hospitalNumber" className="form-input" value={profileData.registrationNumber}
+                      onChange={e => setProfileData(p => ({ ...p, registrationNumber: formatHospitalNumber(e.target.value) }))}
+                      placeholder="e.g. PMDC-AKU-1985-001" />
+                    <div style={{ fontSize: '11px', marginTop: '3px', color: 'var(--text3)' }}>Format: uppercase code, dashes, numbers (PMDC/SHC/PHC/KPHC)</div>
                   </div>
                   <div className="form-group">
                     <label className="form-label">License Number *</label>
-                    <input className="form-input" value={profileData.licenseNumber}
-                      onChange={e => setProfileData(p => ({ ...p, licenseNumber: formatHospitalId(e.target.value) }))}
-                      placeholder="e.g. SHC-AKU-1985-LIC"
-                      style={{ borderColor: profileData.licenseNumber && !licOk ? 'var(--danger)' : undefined }} />
-                    <div style={{ fontSize: '11px', marginTop: '3px', color: profileData.licenseNumber && !licOk ? 'var(--danger)' : 'var(--text3)' }}>
-                      {profileData.licenseNumber && !licOk
-                        ? '⚠ Format invalid — use uppercase code + dashes (e.g. SHC-AKU-1985-LIC)'
-                        : 'Must differ from Registration Number'}
-                    </div>
+                    <CheckedInput kind="hospitalNumber" className="form-input" value={profileData.licenseNumber}
+                      onChange={e => setProfileData(p => ({ ...p, licenseNumber: formatHospitalNumber(e.target.value) }))}
+                      placeholder="e.g. SHC-AKU-1985-LIC" />
+                    <div style={{ fontSize: '11px', marginTop: '3px', color: 'var(--text3)' }}>Must differ from Registration Number</div>
                   </div>
                   <div className="form-group" style={{ gridColumn: '1/-1' }}>
                     <label className="form-label">Hospital Address *</label>
-                    <input className="form-input" value={profileData.hospitalAddress}
+                    <CheckedInput kind="text" label="Hospital address" max={255} className="form-input" value={profileData.hospitalAddress}
                       onChange={e => setProfileData(p => ({ ...p, hospitalAddress: e.target.value }))}
                       placeholder="Complete physical address" />
                   </div>
@@ -771,9 +732,8 @@ const AccountSettings = ({ user, onUpdate, initialTab, onNavigate, onAccountDele
               <div className="form-group" style={{ gridColumn: '1/-1' }}>
                 <label className="form-label">Medical History</label>
                 <textarea className="form-input" style={{ height: '80px', paddingTop: '8px', resize: 'vertical' }}
-                  value={profileData.medicalHistory}
-                  onChange={e => setProfileData(p => ({ ...p, medicalHistory: e.target.value }))}
-                  placeholder="Relevant medical conditions, medications, allergies..." />
+                  value={profileData.medicalHistory || 'Not recorded yet'} disabled readOnly />
+                <p className="form-hint">Part of your medical record. Ask your hospital to correct it.</p>
               </div>
             )}
           </div>
@@ -1599,7 +1559,7 @@ const AccountSettings = ({ user, onUpdate, initialTab, onNavigate, onAccountDele
               </div>
               <div className="form-group">
                 <label className="form-label">Reason for deletion (optional)</label>
-                <textarea className="form-input" style={{ height: '70px', paddingTop: '8px', resize: 'vertical' }}
+                <CheckedArea label="Reason" min={10} max={2000} className="form-input" style={{ height: '70px', paddingTop: '8px', resize: 'vertical' }}
                   value={deleteReason} onChange={e => setDeleteReason(e.target.value)}
                   placeholder="Tell us why you're leaving..." />
               </div>
@@ -1630,7 +1590,7 @@ const AccountSettings = ({ user, onUpdate, initialTab, onNavigate, onAccountDele
             <div className="modal-body">
               <div className="form-group">
                 <label className="form-label">Your Appeal Explanation *</label>
-                <textarea className="form-input" style={{ height: '120px', paddingTop: '8px', resize: 'vertical' }}
+                <CheckedArea label="Appeal explanation" min={20} max={5000} className="form-input" style={{ height: '120px', paddingTop: '8px', resize: 'vertical' }}
                   value={appealText} onChange={e => setAppealText(e.target.value)}
                   placeholder="Explain why you believe this action should be reversed. Provide any relevant context or evidence." />
               </div>

@@ -9,6 +9,7 @@ import {
 import { toast } from '../utils/toast';
 import { validateText } from '../utils/validation';
 import HelpPanel from './HelpPanel';
+import { CheckedInput, CheckedArea } from './CheckedField';
 
 /**
  * Module 11 — Governance alerts.
@@ -130,7 +131,7 @@ const AlertCard = ({ alert, network, noteMin, onAcknowledged }) => {
             <label style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text2)' }} htmlFor={`ack-${alert.id}`}>
               What was done about it?
             </label>
-            <textarea
+            <CheckedArea label="Note" min={noteMin} max={2000}
               id={`ack-${alert.id}`}
               className="form-input"
               rows={3}
@@ -379,7 +380,7 @@ const Thresholds = ({ network, onSaved }) => {
                     {Object.entries(p.options).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
                   </select>
                 ) : (
-                  <input className="form-input" type="number" min={p.min} max={p.max} step={p.integer ? 1 : 'any'}
+                  <CheckedInput kind="number" label="This limit" className="form-input" type="number" min={p.min} max={p.max} step={p.integer ? 1 : 'any'}
                     value={valueOf(rule.key, p.key, p.value)} disabled={!editable || !enabled}
                     onChange={e => change(rule.key, p.key, e.target.value)} style={{ maxWidth: '120px' }} />
                 )}

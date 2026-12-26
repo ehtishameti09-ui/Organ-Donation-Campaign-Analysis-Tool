@@ -3,6 +3,7 @@ import {
   startEmailVerification, getEmailVerificationStatus,
 } from '../utils/api';
 import { capitalizeName, validateName, validatePhone } from '../utils/auth';
+import { formatPhone } from '../utils/validation';
 import { useEmailField, EmailFieldError } from './EmailField';
 import { toast } from '../utils/toast';
 
@@ -353,7 +354,7 @@ const VerifiedCredentialsStep = ({
       <div className="form-group">
         <label className="form-label">Phone Number *</label>
         <input className="form-input" type="tel" value={phone}
-          onChange={e => setPhone(e.target.value)}
+          onChange={e => setPhone(formatPhone(e.target.value))}
           placeholder="e.g. +92 300 1234567"
           style={fieldBorder(phoneValid, phone.length > 0)}
           autoComplete="tel" required />

@@ -12,9 +12,11 @@ import {
 } from '../utils/api';
 import { formatOrgan } from '../utils/organs';
 import { toast } from '../utils/toast';
-import { firstTextError } from '../utils/validation';
+import { validateName } from '../utils/auth';
+import { codeProblem, firstTextError, today } from '../utils/validation';
 import HelpPanel from './HelpPanel';
 import Pagination, { usePagination } from './Pagination';
+import { CheckedInput, CheckedArea } from './CheckedField';
 
 const BOOKING_META = {
   scheduled:   { label: 'Scheduled',   color: '#1a5c9e' },
@@ -420,7 +422,7 @@ const BookingDetail = ({ b, busy, canWrite, onClose, onStatus }) => {
       {cancelOpen && (
         <div style={{ marginTop: '10px', padding: '10px', border: '1px solid #e8b5ab', borderRadius: '6px', background: '#fdf7f6' }}>
           <div style={{ fontSize: '12px', fontWeight: '600', marginBottom: '6px', color: '#8f2716' }}>Reason for cancellation</div>
-          <textarea className="form-input" rows={2} value={reason} onChange={e => setReason(e.target.value)}
+          <CheckedArea label="Cancellation reason" min={5} max={500} className="form-input" rows={2} value={reason} onChange={e => setReason(e.target.value)}
             placeholder="Why is this surgery being cancelled? The theatre, surgeon and ICU bed are freed immediately."
             style={{ width: '100%', fontSize: '12px', resize: 'vertical' }} disabled={busy} />
           <button className="btn btn-primary" style={{ fontSize: '12.5px', marginTop: '7px', background: '#c5371f', borderColor: '#c5371f' }}
@@ -654,12 +656,12 @@ const BookSurgeryModal = ({ date, resources, onClose, onDone }) => {
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', marginBottom: '10px' }}>
           <div>
             <label className="form-label">Start</label>
-            <input type="datetime-local" className="form-input" value={start} onChange={e => setStart(e.target.value)}
+            <CheckedInput kind="date" label="The start" min={`${today()}T00:00`} max={`${today(729)}T23:59`} type="datetime-local" className="form-input" value={start} onChange={e => setStart(e.target.value)}
               style={{ width: '100%' }} disabled={busy} />
           </div>
           <div>
             <label className="form-label">End</label>
-            <input type="datetime-local" className="form-input" value={end} onChange={e => setEnd(e.target.value)}
+            <CheckedInput kind="date" label="The end" min={start} type="datetime-local" className="form-input" value={end} onChange={e => setEnd(e.target.value)}
               style={{ width: '100%' }} disabled={busy} />
           </div>
         </div>
@@ -689,7 +691,7 @@ const BookSurgeryModal = ({ date, resources, onClose, onDone }) => {
           </div>
           <div>
             <label className="form-label">ICU hours</label>
-            <input type="number" min="1" max="720" className="form-input" value={icuHours}
+            <CheckedInput kind="number" label="ICU hours" step="1" type="number" min="1" max="720" className="form-input" value={icuHours}
               onChange={e => setIcuHours(e.target.value)} style={{ width: '100%' }} disabled={busy || !icuBedId} />
           </div>
         </div>
@@ -718,7 +720,7 @@ const BookSurgeryModal = ({ date, resources, onClose, onDone }) => {
         </select>
 
         <label className="form-label">Notes</label>
-        <textarea className="form-input" rows={2} value={notes} onChange={e => setNotes(e.target.value)}
+        <CheckedArea label="Notes" max={2000} className="form-input" rows={2} value={notes} onChange={e => setNotes(e.target.value)}
           style={{ width: '100%', marginBottom: '12px', fontSize: '12px', resize: 'vertical' }} disabled={busy} />
 
         {conflicts.length > 0 && (
@@ -753,7 +755,8 @@ const ResourcesModal = ({ resources, canWrite, onClose, onChanged }) => {
 
   const add = async () => {
     const nameError = firstTextError([[name, 'Name', { mode: 'label', required: true, max: 120 }]]);
-    if (nameError) { toast(nameError, 'error'); return; }
+    const problem = nameError || (type === 'surgeon' && validateName(name).error) || codeProblem(code);
+    if (problem) { toast(problem, 'error'); return; }
     setBusy(true);
     try {
       await createSurgicalResourceViaAPI({ type, name, code });
@@ -794,13 +797,13 @@ const ResourcesModal = ({ resources, canWrite, onClose, onChanged }) => {
             </div>
             <div>
               <label className="form-label">Name</label>
-              <input className="form-input" value={name} onChange={e => setName(e.target.value)}
+              <CheckedInput key={type} kind={type === 'surgeon' ? 'name' : 'label'} label="Name" max={120} className="form-input" value={name} onChange={e => setName(e.target.value)}
                 placeholder={type === 'surgeon' ? 'Dr Sana Malik' : type === 'theatre' ? 'Theatre 1' : 'ICU Bed 1'}
                 style={{ width: '100%' }} disabled={busy} />
             </div>
             <div>
               <label className="form-label">Code</label>
-              <input className="form-input" value={code} onChange={e => setCode(e.target.value)}
+              <CheckedInput kind="code" max={30} className="form-input" value={code} onChange={e => setCode(e.target.value)}
                 placeholder={type === 'surgeon' ? 'S1' : type === 'theatre' ? 'T1' : 'B1'}
                 style={{ width: '100%' }} disabled={busy} />
             </div>

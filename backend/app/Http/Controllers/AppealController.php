@@ -161,7 +161,7 @@ class AppealController extends Controller
         $admin = $request->user();
         $data = $request->validate([
             'decision' => ['required', Rule::in(['uphold', 'reverse', 'modify'])],
-            'notes' => ['required', 'string', MeaningfulText::freeText()],
+            'notes' => ['required', 'string', 'max:2000', MeaningfulText::freeText()],
         ]);
 
         if (!$admin->isAdmin()) {
@@ -283,7 +283,7 @@ class AppealController extends Controller
 
         $data = $request->validate([
             'decision' => ['required', Rule::in(['reopened', 'rejected_final'])],
-            'notes' => ['nullable', 'string', MeaningfulText::freeText()],
+            'notes' => ['nullable', 'string', 'max:2000', MeaningfulText::freeText()],
         ]);
 
         if ($caseAppeal->status !== 'pending') {

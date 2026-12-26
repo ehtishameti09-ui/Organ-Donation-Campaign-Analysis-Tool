@@ -113,10 +113,10 @@ class SurgeryController extends Controller
 
         $data = $request->validate([
             'type'    => 'required|in:theatre,icu_bed,surgeon',
-            'name'    => ['required', 'string', 'max:120', MeaningfulText::label()],
-            'code'    => 'required|string|max:30',
+            'name'    => ['required', 'string', 'max:120', $request->input('type') === 'surgeon' ? new \App\Rules\PersonName : MeaningfulText::label()],
+            'code'    => ['required', 'string', 'max:30', 'regex:/^[A-Za-z0-9][A-Za-z0-9 \-]*$/D'],
             'user_id' => 'nullable|integer|exists:users,id',
-        ]);
+        ], ['code.regex' => 'A code can only use letters, numbers and dashes, for example T1.']);
 
         if (!empty($data['user_id']) && !User::whereKey($data['user_id'])->where('linked_hospital_id', $scope)->where('role', 'doctor')->exists()) {
             return response()->json(['message' => 'That person is not a doctor at your hospital.'], 422);
@@ -188,7 +188,7 @@ class SurgeryController extends Controller
             'surgeon_id'       => 'required|integer',
             'icu_bed_id'       => 'nullable|integer',
             'icu_hours'        => 'nullable|integer|min:1|max:720',
-            'scheduled_start'  => 'required|date',
+            'scheduled_start'  => 'required|date|before:+2 years',
             'scheduled_end'    => 'required|date|after:scheduled_start',
             'organ_id'         => 'nullable|integer|exists:organs,id',
             'case_approval_id' => 'nullable|integer|exists:case_approvals,id',

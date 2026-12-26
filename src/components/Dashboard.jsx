@@ -13,6 +13,7 @@ import Pagination, { usePagination } from './Pagination';
 import DocumentViewer from './DocumentViewer';
 import { DonorDashboard, RecipientDashboard } from './MyCaseDashboard';
 import { PatientUpdatesPanel } from './PatientUpdates';
+import { CheckedArea } from './CheckedField';
 
 Chart.register(...registerables);
 
@@ -579,7 +580,7 @@ const HospitalCasesPanel = ({ hospitalId, hospitalUser }) => {
                       <label className="form-label">
                         {reviewAction === 'approve' ? 'Optional approval note' : reviewAction === 'reject' ? 'Reason for rejection *' : 'What additional info is needed? *'}
                       </label>
-                      <textarea className="form-input" value={reviewNotes} onChange={e => setReviewNotes(e.target.value)}
+                      <CheckedArea label="Notes" max={2000} className="form-input" value={reviewNotes} onChange={e => setReviewNotes(e.target.value)}
                         style={{ minHeight: '80px', resize: 'vertical' }}
                         placeholder={reviewAction === 'request_info'
                           ? 'e.g. "Please upload a clearer copy of your medical certificate and provide an updated lab report."'

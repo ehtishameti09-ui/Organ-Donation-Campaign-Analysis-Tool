@@ -1,21 +1,10 @@
 import { useState, useEffect, useMemo } from 'react';
 import { getEmployees, addEmployee, updateEmployee, toggleEmployeeStatus, getApprovedHospitals, capitalizeName, validateName, validateEmail, validatePhone } from '../utils/auth';
 import { toast } from '../utils/toast';
-import { passwordProblem, firstTextError } from '../utils/validation';
+import { passwordProblem, firstTextError, formatPhone } from '../utils/validation';
 import Pagination, { usePagination } from './Pagination';
 import { useEmailField, EmailFieldError } from './EmailField';
-
-const formatPKPhone = (value) => {
-  const digits = value.replace(/\D/g, '');
-  if (digits.startsWith('92')) {
-    const rest = digits.slice(2, 12);
-    if (rest.length <= 3) return `+92 ${rest}`;
-    return `+92 ${rest.slice(0, 3)} ${rest.slice(3)}`;
-  }
-  const local = digits.slice(0, 11);
-  if (local.length <= 4) return local;
-  return `${local.slice(0, 4)}-${local.slice(4)}`;
-};
+import { CheckedInput } from './CheckedField';
 
 // Admins are NOT created here — they use the "Add Admin" flow in UserManagement.
 // The /users/create-employee endpoint only accepts these three roles.
@@ -329,7 +318,7 @@ const EmployeeManagement = ({ currentUser }) => {
             <form onSubmit={handleSubmit}>
               <div className="form-group">
                 <label className="form-label">Full Name *</label>
-                <input className="form-input" value={formData.name}
+                <CheckedInput kind="name" label="Full name" maxLength={60} className="form-input" value={formData.name}
                   onChange={e => setFormData(p => ({ ...p, name: capitalizeName(e.target.value) }))} placeholder="Employee name" required />
               </div>
               <div className="form-group">
@@ -349,20 +338,20 @@ const EmployeeManagement = ({ currentUser }) => {
                 </div>
                 <div className="form-group">
                   <label className="form-label">Department</label>
-                  <input className="form-input" value={formData.department}
+                  <CheckedInput kind="label" label="Department" max={100} className="form-input" value={formData.department}
                     onChange={e => setFormData(p => ({ ...p, department: e.target.value }))} placeholder="e.g. Nephrology" />
                 </div>
               </div>
               <div className="grid2">
                 <div className="form-group">
                   <label className="form-label">Phone *</label>
-                  <input className="form-input" type="tel" value={formData.phone}
-                    onChange={e => setFormData(p => ({ ...p, phone: formatPKPhone(e.target.value) }))}
+                  <CheckedInput kind="phone" className="form-input" type="tel" value={formData.phone}
+                    onChange={e => setFormData(p => ({ ...p, phone: formatPhone(e.target.value) }))}
                     placeholder="03XX-XXXXXXX" required />
                 </div>
                 <div className="form-group">
                   <label className="form-label">Specialization</label>
-                  <input className="form-input" value={formData.specialization}
+                  <CheckedInput kind="label" label="Specialization" max={100} className="form-input" value={formData.specialization}
                     onChange={e => setFormData(p => ({ ...p, specialization: e.target.value }))} placeholder="e.g. Kidney Transplant" />
                 </div>
               </div>
@@ -387,7 +376,7 @@ const EmployeeManagement = ({ currentUser }) => {
               {!editingEmployee && (
                 <div className="form-group">
                   <label className="form-label">Initial Password *</label>
-                  <input className="form-input" type="password" autoComplete="new-password" value={formData.password}
+                  <CheckedInput kind="password" className="form-input" type="password" autoComplete="new-password" value={formData.password}
                     onChange={e => setFormData(p => ({ ...p, password: e.target.value }))} placeholder="12+ characters: Aa, 1, #" required />
                 </div>
               )}

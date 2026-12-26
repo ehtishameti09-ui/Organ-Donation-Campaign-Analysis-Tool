@@ -187,7 +187,7 @@ class OrganController extends Controller
             'organ_type'       => ['required', 'string', \Illuminate\Validation\Rule::in(array_keys(config('governance.cold_ischemia_minutes')))],
             'donor_user_id'    => 'nullable|integer|exists:users,id',
             'case_approval_id' => 'nullable|integer|exists:case_approvals,id',
-            'recovered_at'     => 'nullable|date|before_or_equal:now',
+            'recovered_at'     => 'nullable|date|before_or_equal:now|after:-1 year',
             'limit_minutes'    => 'nullable|integer|min:15|max:43200',
         ]);
 

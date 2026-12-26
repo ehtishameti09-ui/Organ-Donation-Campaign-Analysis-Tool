@@ -3,6 +3,7 @@ import { getPatientReportsViaAPI, acknowledgePatientReportViaAPI } from '../util
 import { toast } from '../utils/toast';
 import { firstTextError } from '../utils/validation';
 import { formatOrgan } from '../utils/organs';
+import { CheckedArea } from './CheckedField';
 
 /*
  * The hospital's view of what waiting patients report: being in hospital,
@@ -173,7 +174,7 @@ const ReportRow = ({ report, first, showPatient, canAck, onAcknowledged }) => {
         {!seen && canAck && (
           replying ? (
             <div style={{ marginTop: '10px' }}>
-              <textarea className="form-input" rows={2} value={reply} onChange={(e) => setReply(e.target.value)} maxLength={500}
+              <CheckedArea label="Reply" min={3} className="form-input" rows={2} value={reply} onChange={(e) => setReply(e.target.value)} maxLength={500}
                 placeholder="Optional reply to the patient, e.g. “Thank you. We will call you on Monday.”"
                 aria-label="Reply to the patient" style={{ height: 'auto', padding: '8px 10px', fontSize: '13px' }} />
               <div style={{ display: 'flex', gap: '8px', marginTop: '8px', flexWrap: 'wrap' }}>

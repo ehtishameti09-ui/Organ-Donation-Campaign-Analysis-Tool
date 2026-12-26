@@ -10,9 +10,10 @@ import {
 } from '../utils/api';
 import { ORGANS, formatOrgan } from '../utils/organs';
 import { toast } from '../utils/toast';
-import { firstTextError } from '../utils/validation';
+import { firstTextError, today } from '../utils/validation';
 import HelpPanel from './HelpPanel';
 import Pagination, { usePagination } from './Pagination';
+import { CheckedInput, CheckedArea } from './CheckedField';
 
 const CHAIN_META = {
   ok:       { label: 'Within limits', color: '#0eb07a', icon: '✓' },
@@ -496,7 +497,7 @@ const OrganDetail = ({ o, busy, canWrite, onClose, onStatus, onNote }) => {
               </select>
 
               {needsReason && (
-                <textarea className="form-input" rows={2} value={reason} onChange={e => setReason(e.target.value)}
+                <CheckedArea label="Reason" min={5} max={500} className="form-input" rows={2} value={reason} onChange={e => setReason(e.target.value)}
                   placeholder="Reason (required) — why is this organ not being transplanted?"
                   style={{ width: '100%', fontSize: '12px', marginBottom: '8px', resize: 'vertical' }} disabled={busy} />
               )}
@@ -515,9 +516,9 @@ const OrganDetail = ({ o, busy, canWrite, onClose, onStatus, onNote }) => {
               </button>
 
               <div style={{ fontSize: '13px', fontWeight: '700', margin: '18px 0 8px' }}>Add timeline note</div>
-              <input className="form-input" value={noteTitle} onChange={e => setNoteTitle(e.target.value)}
+              <CheckedInput kind="text" label="Title" min={3} max={160} className="form-input" value={noteTitle} onChange={e => setNoteTitle(e.target.value)}
                 placeholder="Title, e.g. Perfusion check" style={{ width: '100%', fontSize: '12.5px', marginBottom: '6px' }} disabled={busy} />
-              <textarea className="form-input" rows={2} value={noteDesc} onChange={e => setNoteDesc(e.target.value)}
+              <CheckedArea label="Detail" max={1000} className="form-input" rows={2} value={noteDesc} onChange={e => setNoteDesc(e.target.value)}
                 placeholder="Detail (optional)" style={{ width: '100%', fontSize: '12px', marginBottom: '7px', resize: 'vertical' }} disabled={busy} />
               <button className="btn btn-outline" style={{ fontSize: '12.5px', width: '100%' }}
                 disabled={busy || noteTitle.trim().length < 3}
@@ -707,7 +708,7 @@ const RegisterOrganModal = ({ onClose, onDone }) => {
         </select>
 
         <label className="form-label">Recovery time</label>
-        <input type="datetime-local" className="form-input" value={recoveredAt}
+        <CheckedInput kind="date" label="Recovery time" min={`${today(-364)}T00:00`} type="datetime-local" className="form-input" value={recoveredAt}
           onChange={e => setRecoveredAt(e.target.value)} max={new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16)}
           style={{ width: '100%', marginBottom: '10px' }} disabled={busy} />
 

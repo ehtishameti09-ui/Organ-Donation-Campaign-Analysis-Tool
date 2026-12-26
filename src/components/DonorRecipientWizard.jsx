@@ -10,32 +10,14 @@ import {
   validatePhone,
 } from '../utils/auth';
 import { toast } from '../utils/toast';
-import { firstTextError } from '../utils/validation';
+import { cnicProblem, firstTextError, formatCNIC, formatPhone } from '../utils/validation';
 import { generateRegistrationPDF, generateConsentDeclarationPDF } from '../utils/pdfReport';
 import { ORGANS } from '../utils/organs';
 import Pagination, { usePagination } from './Pagination';
+import { CheckedInput, CheckedArea } from './CheckedField';
 
 const BLOOD_TYPES = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'];
 const GENDERS = ['Male', 'Female', 'Other'];
-
-const formatCNIC = (value) => {
-  const digits = value.replace(/\D/g, '').slice(0, 13);
-  if (digits.length <= 5) return digits;
-  if (digits.length <= 12) return `${digits.slice(0, 5)}-${digits.slice(5)}`;
-  return `${digits.slice(0, 5)}-${digits.slice(5, 12)}-${digits.slice(12)}`;
-};
-
-const formatPKPhone = (value) => {
-  const digits = value.replace(/\D/g, '');
-  if (digits.startsWith('92')) {
-    const rest = digits.slice(2, 12);
-    if (rest.length <= 3) return `+92 ${rest}`;
-    return `+92 ${rest.slice(0, 3)} ${rest.slice(3)}`;
-  }
-  const local = digits.slice(0, 11);
-  if (local.length <= 4) return local;
-  return `${local.slice(0, 4)}-${local.slice(4)}`;
-};
 
 // Document configurations
 const DONOR_DOCS = {
@@ -72,7 +54,7 @@ const PakistanConsentForm = ({ userType, name, onAccept, onDecline }) => {
     }
   };
 
-  const canSign = agreed && witnessed && readToBottom && validateName(signature).ok && cnic.replace(/\D/g, '').length >= 13;
+  const canSign = agreed && witnessed && readToBottom && validateName(signature).ok && !cnicProblem(cnic);
 
   const handleAccept = () => {
     if (!canSign) {
@@ -233,12 +215,12 @@ const PakistanConsentForm = ({ userType, name, onAccept, onDecline }) => {
         <div className="grid2">
           <div className="form-group">
             <label className="form-label" style={{ fontSize: '11px' }}>Full Name (as per CNIC) *</label>
-            <input className="form-input" value={signature} onChange={e => setSignature(capitalizeName(e.target.value))}
+            <CheckedInput kind="name" label="Full name" maxLength={60} className="form-input" value={signature} onChange={e => setSignature(capitalizeName(e.target.value))}
               placeholder="Type your full legal name" disabled={!readToBottom} />
           </div>
           <div className="form-group">
             <label className="form-label" style={{ fontSize: '11px' }}>CNIC Number *</label>
-            <input className="form-input" value={cnic}
+            <CheckedInput kind="cnic" className="form-input" value={cnic}
               onChange={e => setCnic(formatCNIC(e.target.value))}
               placeholder="XXXXX-XXXXXXX-X" disabled={!readToBottom} />
           </div>
@@ -591,15 +573,14 @@ const DonorRecipientWizard = ({ user, onComplete, onCancel, mode = 'new' }) => {
       { const c = validateName(clinical.patientName); if (!c.ok) { toast("Patient (child) name: " + c.error, 'error'); return false; } }
       if (!clinical.guardianName.trim()) { toast("Please enter the guardian's full name.", 'error'); return false; }
       if (!clinical.guardianRelationship) { toast('Please select your relationship to the patient.', 'error'); return false; }
-      if (!clinical.guardianCnic || clinical.guardianCnic.replace(/\D/g, '').length < 13) {
-        toast("Please enter the guardian's valid 13-digit CNIC.", 'error'); return false;
-      }
+      if (cnicProblem(clinical.guardianCnic)) { toast(`Guardian: ${cnicProblem(clinical.guardianCnic)}`, 'error'); return false; }
+      if (clinical.guardianCnic === clinical.cnic) { toast("The guardian's CNIC and the patient's cannot be the same.", 'error'); return false; }
       {
         const c = validatePhone(clinical.guardianPhone);
         if (!c.ok) { toast("Guardian phone: " + c.error, 'error'); return false; }
       }
     }
-    if (!clinical.cnic || clinical.cnic.replace(/\D/g, '').length < 13) {
+    if (cnicProblem(clinical.cnic)) {
       toast(isGuardian ? "Please enter the child's valid 13-digit CNIC / B-Form number." : 'Please enter a valid 13-digit CNIC.', 'error'); return false;
     }
     // age can legitimately be 0 (newborn), so check for empty string, not falsiness
@@ -655,8 +636,8 @@ const DonorRecipientWizard = ({ user, onComplete, onCancel, mode = 'new' }) => {
       [clinical.emergencyContactRelation, 'Emergency contact relationship', { mode: 'label', max: 50 }],
       [clinical.diagnosis, 'Diagnosis', { mode: 'label', max: 500 }],
       [clinical.currentHospital, 'Current hospital', { mode: 'label', max: 191 }],
-      [clinical.medicalHistory, 'Medical history', {}],
-      [clinical.currentMedications, 'Current medications', {}],
+      [clinical.medicalHistory, 'Medical history', { max: 5000 }],
+      [clinical.currentMedications, 'Current medications', { max: 2000 }],
     ]);
     if (textError) { toast(textError, 'error'); return false; }
     return true;
@@ -876,13 +857,13 @@ const DonorRecipientWizard = ({ user, onComplete, onCancel, mode = 'new' }) => {
               <div className="grid2">
                 <div className="form-group">
                   <label className="form-label">Patient's (Child's) Full Name *</label>
-                  <input className="form-input" value={clinical.patientName}
+                  <CheckedInput kind="name" label="Patient name" maxLength={60} className="form-input" value={clinical.patientName}
                     onChange={e => setClinical(p => ({ ...p, patientName: capitalizeName(e.target.value) }))}
                     placeholder="Child's full name" required />
                 </div>
                 <div className="form-group">
                   <label className="form-label">Your Name (Guardian) *</label>
-                  <input className="form-input" value={clinical.guardianName}
+                  <CheckedInput kind="name" label="Guardian name" maxLength={60} className="form-input" value={clinical.guardianName}
                     onChange={e => setClinical(p => ({ ...p, guardianName: capitalizeName(e.target.value) }))}
                     placeholder="Your full legal name" required />
                 </div>
@@ -896,14 +877,14 @@ const DonorRecipientWizard = ({ user, onComplete, onCancel, mode = 'new' }) => {
                 </div>
                 <div className="form-group">
                   <label className="form-label">Your CNIC (Guardian) *</label>
-                  <input className="form-input" value={clinical.guardianCnic}
+                  <CheckedInput kind="cnic" className="form-input" value={clinical.guardianCnic}
                     onChange={e => setClinical(p => ({ ...p, guardianCnic: formatCNIC(e.target.value) }))}
                     placeholder="XXXXX-XXXXXXX-X" required />
                 </div>
                 <div className="form-group">
                   <label className="form-label">Your Phone (Guardian) *</label>
-                  <input className="form-input" type="tel" value={clinical.guardianPhone}
-                    onChange={e => setClinical(p => ({ ...p, guardianPhone: formatPKPhone(e.target.value) }))}
+                  <CheckedInput kind="phone" className="form-input" type="tel" value={clinical.guardianPhone}
+                    onChange={e => setClinical(p => ({ ...p, guardianPhone: formatPhone(e.target.value) }))}
                     placeholder="03XX-XXXXXXX" required />
                 </div>
               </div>
@@ -917,13 +898,13 @@ const DonorRecipientWizard = ({ user, onComplete, onCancel, mode = 'new' }) => {
             <div className="grid2">
               <div className="form-group">
                 <label className="form-label">{isGuardian ? "Child's CNIC / B-Form No. *" : 'CNIC Number *'}</label>
-                <input className="form-input" name="cnic" value={clinical.cnic}
+                <CheckedInput kind="cnic" className="form-input" name="cnic" value={clinical.cnic}
                   onChange={e => setClinical(p => ({ ...p, cnic: formatCNIC(e.target.value) }))}
                   placeholder="XXXXX-XXXXXXX-X" required />
               </div>
               <div className="form-group">
                 <label className="form-label">Date of Birth *</label>
-                <input className="form-input" name="dob" type="date" value={clinical.dob} onChange={handleClinicalChange} max={maxDOB} required />
+                <input className="form-input" name="dob" type="date" value={clinical.dob} onChange={handleClinicalChange} min="1900-01-02" max={maxDOB} required />
               </div>
               <div className="form-group">
                 <label className="form-label">Gender *</label>
@@ -950,14 +931,14 @@ const DonorRecipientWizard = ({ user, onComplete, onCancel, mode = 'new' }) => {
               </div>
               <div className="form-group">
                 <label className="form-label">Phone *</label>
-                <input className="form-input" name="phone" type="tel" value={clinical.phone}
-                  onChange={e => setClinical(p => ({ ...p, phone: formatPKPhone(e.target.value) }))}
+                <CheckedInput kind="phone" className="form-input" name="phone" type="tel" value={clinical.phone}
+                  onChange={e => setClinical(p => ({ ...p, phone: formatPhone(e.target.value) }))}
                   required placeholder="03XX-XXXXXXX" />
               </div>
             </div>
             <div className="form-group">
               <label className="form-label">Full Address *</label>
-              <input className="form-input" name="address" value={clinical.address} onChange={handleClinicalChange} required placeholder="House #, Street, Area, City, Province" />
+              <CheckedInput kind="text" label="Address" max={500} className="form-input" name="address" value={clinical.address} onChange={handleClinicalChange} required placeholder="House #, Street, Area, City, Province" />
             </div>
           </div>
 
@@ -966,17 +947,17 @@ const DonorRecipientWizard = ({ user, onComplete, onCancel, mode = 'new' }) => {
             <div className="grid2">
               <div className="form-group">
                 <label className="form-label">Name {isDonor ? '*' : <span style={{ fontSize: '10px', fontWeight: '400', color: 'var(--text3)', fontStyle: 'italic' }}>optional</span>}</label>
-                <input className="form-input" name="emergencyContactName" value={clinical.emergencyContactName} onChange={handleClinicalChange} required={isDonor} />
+                <CheckedInput kind="name" label="Name" maxLength={60} className="form-input" name="emergencyContactName" value={clinical.emergencyContactName} onChange={handleClinicalChange} required={isDonor} />
               </div>
               <div className="form-group">
                 <label className="form-label">Phone {isDonor ? '*' : <span style={{ fontSize: '10px', fontWeight: '400', color: 'var(--text3)', fontStyle: 'italic' }}>optional</span>}</label>
-                <input className="form-input" name="emergencyContactPhone" type="tel" value={clinical.emergencyContactPhone}
-                  onChange={e => setClinical(p => ({ ...p, emergencyContactPhone: formatPKPhone(e.target.value) }))}
+                <CheckedInput kind="phone" className="form-input" name="emergencyContactPhone" type="tel" value={clinical.emergencyContactPhone}
+                  onChange={e => setClinical(p => ({ ...p, emergencyContactPhone: formatPhone(e.target.value) }))}
                   required={isDonor} placeholder="03XX-XXXXXXX" />
               </div>
               <div className="form-group">
                 <label className="form-label">Relationship {isDonor ? '*' : <span style={{ fontSize: '10px', fontWeight: '400', color: 'var(--text3)', fontStyle: 'italic' }}>optional</span>}</label>
-                <input className="form-input" name="emergencyContactRelation" value={clinical.emergencyContactRelation} onChange={handleClinicalChange} placeholder="e.g. Father, Spouse, Sibling" required={isDonor} />
+                <CheckedInput kind="label" label="Relationship" max={50} className="form-input" name="emergencyContactRelation" value={clinical.emergencyContactRelation} onChange={handleClinicalChange} placeholder="e.g. Father, Spouse, Sibling" required={isDonor} />
               </div>
             </div>
           </div>
@@ -1010,7 +991,7 @@ const DonorRecipientWizard = ({ user, onComplete, onCancel, mode = 'new' }) => {
                 </div>
                 <div className="form-group">
                   <label className="form-label">Next of Kin Name</label>
-                  <input className="form-input" name="nextOfKin" value={clinical.nextOfKin} onChange={handleClinicalChange} placeholder="Person to inform after donation" />
+                  <CheckedInput kind="name" label="Next of kin" maxLength={60} className="form-input" name="nextOfKin" value={clinical.nextOfKin} onChange={handleClinicalChange} placeholder="Person to inform after donation" />
                 </div>
               </div>
               <label style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '8px' }}>
@@ -1034,7 +1015,7 @@ const DonorRecipientWizard = ({ user, onComplete, onCancel, mode = 'new' }) => {
                 </div>
                 <div className="form-group">
                   <label className="form-label">Urgency (1-10)</label>
-                  <input className="form-input" type="number" name="urgencyScore" value={clinical.urgencyScore} min="1" max="10"
+                  <CheckedInput kind="number" label="Urgency" className="form-input" type="number" name="urgencyScore" value={clinical.urgencyScore} min="1" max="10"
                     onChange={e => {
                       const v = parseFloat(e.target.value);
                       setClinical(p => ({ ...p, urgencyScore: isNaN(v) ? '' : Math.min(10, Math.max(1, v)) }));
@@ -1043,16 +1024,16 @@ const DonorRecipientWizard = ({ user, onComplete, onCancel, mode = 'new' }) => {
               </div>
               <div className="form-group">
                 <label className="form-label">Primary Diagnosis <span style={{ fontSize: '10px', fontWeight: '400', color: 'var(--text3)', fontStyle: 'italic' }}>optional</span></label>
-                <input className="form-input" name="diagnosis" value={clinical.diagnosis} onChange={handleClinicalChange} placeholder="e.g. End-Stage Renal Disease (ESRD)" />
+                <CheckedInput kind="label" label="Diagnosis" max={500} className="form-input" name="diagnosis" value={clinical.diagnosis} onChange={handleClinicalChange} placeholder="e.g. End-Stage Renal Disease (ESRD)" />
               </div>
               <div className="grid2">
                 <div className="form-group">
                   <label className="form-label">Treating Doctor</label>
-                  <input className="form-input" name="treatingDoctor" value={clinical.treatingDoctor} onChange={handleClinicalChange} placeholder="Dr. Name" />
+                  <CheckedInput kind="name" label="Doctor name" maxLength={60} className="form-input" name="treatingDoctor" value={clinical.treatingDoctor} onChange={handleClinicalChange} placeholder="Dr. Name" />
                 </div>
                 <div className="form-group">
                   <label className="form-label">Currently Treated At</label>
-                  <input className="form-input" name="currentHospital" value={clinical.currentHospital} onChange={handleClinicalChange} placeholder="Hospital name" />
+                  <CheckedInput kind="label" label="Hospital name" max={191} className="form-input" name="currentHospital" value={clinical.currentHospital} onChange={handleClinicalChange} placeholder="Hospital name" />
                 </div>
               </div>
             </div>
@@ -1062,11 +1043,11 @@ const DonorRecipientWizard = ({ user, onComplete, onCancel, mode = 'new' }) => {
             <h4 style={{ fontSize: '13px', textTransform: 'uppercase', color: 'var(--primary)', letterSpacing: '.5px', marginBottom: '12px' }}>Medical Background</h4>
             <div className="form-group">
               <label className="form-label">Medical History</label>
-              <textarea className="form-input" name="medicalHistory" value={clinical.medicalHistory} onChange={handleClinicalChange} style={{ minHeight: '70px', resize: 'vertical' }} placeholder="Past surgeries, chronic conditions, allergies..." />
+              <CheckedArea label="Medical history" max={5000} className="form-input" name="medicalHistory" value={clinical.medicalHistory} onChange={handleClinicalChange} style={{ minHeight: '70px', resize: 'vertical' }} placeholder="Past surgeries, chronic conditions, allergies..." />
             </div>
             <div className="form-group">
               <label className="form-label">Current Medications</label>
-              <textarea className="form-input" name="currentMedications" value={clinical.currentMedications} onChange={handleClinicalChange} style={{ minHeight: '60px', resize: 'vertical' }} placeholder="List medications you are currently taking" />
+              <CheckedArea label="Current medications" max={2000} className="form-input" name="currentMedications" value={clinical.currentMedications} onChange={handleClinicalChange} style={{ minHeight: '60px', resize: 'vertical' }} placeholder="List medications you are currently taking" />
             </div>
           </div>
         </div>

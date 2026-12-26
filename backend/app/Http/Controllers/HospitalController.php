@@ -193,7 +193,7 @@ class HospitalController extends Controller
     {
         if ($denied = $this->assertMayDecideOnHospitals($request, $hospital)) return $denied;
 
-        $data = $request->validate(['reason' => ['required', 'string', 'min:5', MeaningfulText::freeText()]]);
+        $data = $request->validate(['reason' => ['required', 'string', 'min:5', 'max:1000', MeaningfulText::freeText()]]);
         $hospital->update(['status' => 'rejected']);
         Cache::forget('hospitals:overview:v1');
         HospitalProfile::where('user_id', $hospital->id)->update([
@@ -220,7 +220,7 @@ class HospitalController extends Controller
     {
         if ($denied = $this->assertMayDecideOnHospitals($request, $hospital)) return $denied;
 
-        $data = $request->validate(['message' => ['required', 'string', 'min:5', MeaningfulText::freeText()]]);
+        $data = $request->validate(['message' => ['required', 'string', 'min:5', 'max:1000', MeaningfulText::freeText()]]);
         $hospital->update(['status' => 'info_requested']);
         Cache::forget('hospitals:overview:v1');
         HospitalProfile::where('user_id', $hospital->id)->update(['admin_message' => $data['message']]);

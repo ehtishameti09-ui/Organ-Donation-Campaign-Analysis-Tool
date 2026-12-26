@@ -83,12 +83,12 @@ const FairnessLab = ({ currentUser }) => {
           <div>
             <label className="form-label">Top K</label>
             <input type="number" min="1" max="50" className="form-input" style={{ width: '90px' }}
-              value={k} onChange={e => setK(Math.max(1, parseInt(e.target.value || 1)))} />
+              value={k} onChange={e => setK(Math.min(50, Math.max(1, parseInt(e.target.value || 1))))} />
           </div>
           <div>
             <label className="form-label">Flag Threshold (pp)</label>
             <input type="number" min="1" max="100" className="form-input" style={{ width: '120px' }}
-              value={threshold} onChange={e => setThreshold(Math.max(1, parseInt(e.target.value || 15)))} />
+              value={threshold} onChange={e => setThreshold(Math.min(100, Math.max(1, parseInt(e.target.value || 15))))} />
           </div>
           <button className="btn btn-outline" onClick={load} disabled={loading}>↻ Refresh</button>
           <div style={{ fontSize: '11px', color: 'var(--text3)', alignSelf: 'center' }}>

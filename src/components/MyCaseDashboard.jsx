@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { getUserAppeals, submitAppeal } from '../utils/auth';
+import { getUserAppeals, submitAppeal, validateName, validatePhone } from '../utils/auth';
 import {
   getMyCaseTimelineViaAPI, updateMyDonorDecisionViaAPI, withdrawMyDonorRegistrationViaAPI,
   rejoinDonorRegisterViaAPI, confirmMyContactDetailsViaAPI, updateMyNextOfKinViaAPI,
@@ -7,9 +7,10 @@ import {
   getMyReportsViaAPI, resolveMyReportViaAPI,
 } from '../utils/api';
 import { toast } from '../utils/toast';
-import { firstTextError } from '../utils/validation';
+import { firstTextError, today } from '../utils/validation';
 import { generateRegistrationPDF, generateDonorCardPDF } from '../utils/pdfReport';
 import { ORGANS, formatOrgan } from '../utils/organs';
+import { CheckedInput, CheckedArea } from './CheckedField';
 
 /*
  * The dashboard a donor or a recipient sees: one clear next step, where they
@@ -483,7 +484,7 @@ const RejectedWithAppeal = ({ user, onNavigate }) => {
           </div>
           <div className="form-group">
             <label className="form-label" htmlFor="appeal-text">Why should the decision change?</label>
-            <textarea id="appeal-text" className="form-input" rows={5} value={text} onChange={(e) => setText(e.target.value)}
+            <CheckedArea label="Appeal explanation" min={20} max={5000} id="appeal-text" className="form-input" rows={5} value={text} onChange={(e) => setText(e.target.value)}
               placeholder="Explain what was missing or wrong, and anything new your hospital should know." style={{ height: 'auto', padding: '10px 12px' }} />
           </div>
         </Modal>
@@ -586,7 +587,7 @@ const WithdrawModal = ({ onClose, onDone }) => {
       </ul>
       <div className="form-group" style={{ marginBottom: 0 }}>
         <label className="form-label" htmlFor="withdraw-reason">Reason (optional, only your hospital sees it)</label>
-        <textarea id="withdraw-reason" className="form-input" rows={3} value={reason} onChange={(e) => setReason(e.target.value)}
+        <CheckedArea label="Reason" max={500} id="withdraw-reason" className="form-input" rows={3} value={reason} onChange={(e) => setReason(e.target.value)}
           style={{ height: 'auto', padding: '10px 12px' }} />
       </div>
     </Modal>
@@ -604,6 +605,8 @@ const NextOfKinModal = ({ user, onClose, onSaved }) => {
   const set = (k) => (e) => setKin((v) => ({ ...v, [k]: e.target.value }));
 
   const save = async () => {
+    const problem = validateName(kin.name).error || validatePhone(kin.phone).error;
+    if (problem) { toast(problem, 'error'); return; }
     setSaving(true);
     try {
       const res = await updateMyNextOfKinViaAPI(kin);
@@ -629,7 +632,7 @@ const NextOfKinModal = ({ user, onClose, onSaved }) => {
       </p>
       <div className="form-group">
         <label className="form-label" htmlFor="kin-name">Full name</label>
-        <input id="kin-name" className="form-input" value={kin.name} onChange={set('name')} autoComplete="off" />
+        <CheckedInput kind="name" label="Name" maxLength={60} id="kin-name" className="form-input" value={kin.name} onChange={set('name')} autoComplete="off" />
       </div>
       <div className="grid2" style={{ gap: '12px' }}>
         <div className="form-group">
@@ -641,7 +644,7 @@ const NextOfKinModal = ({ user, onClose, onSaved }) => {
         </div>
         <div className="form-group">
           <label className="form-label" htmlFor="kin-phone">Phone number</label>
-          <input id="kin-phone" className="form-input" type="tel" inputMode="tel" placeholder="03XX-XXXXXXX" value={kin.phone} onChange={set('phone')} />
+          <CheckedInput kind="phone" id="kin-phone" className="form-input" type="tel" inputMode="tel" placeholder="03XX-XXXXXXX" value={kin.phone} onChange={set('phone')} />
         </div>
       </div>
     </Modal>
@@ -1000,8 +1003,8 @@ const ReportChangeModal = ({ kind, hospitalName, onClose, onSent }) => {
             return (
               <div className="form-group" key={k}>
                 <label className="form-label" htmlFor={`change-${k}`}>{label} <span style={{ color: 'var(--text3)', fontWeight: 400 }}>(optional)</span></label>
-                <input id={`change-${k}`} type="date" className="form-input" value={form[k]} onChange={set(k)}
-                  min={k === 'until' && form.from ? form.from : undefined} />
+                <CheckedInput kind="date" label="This date" id={`change-${k}`} type="date" className="form-input" value={form[k]} onChange={set(k)}
+                  min={k === 'until' && form.from ? form.from : today(-364)} max={today(364)} />
               </div>
             );
           })}
@@ -1012,7 +1015,7 @@ const ReportChangeModal = ({ kind, hospitalName, onClose, onSent }) => {
           {noteRequired ? 'What has changed?' : 'Anything else they should know?'}
           {!noteRequired && <span style={{ color: 'var(--text3)', fontWeight: 400 }}> (optional)</span>}
         </label>
-        <textarea id="change-note" className="form-input" rows={3} value={form.note} onChange={set('note')}
+        <CheckedArea label="Details" max={500} id="change-note" className="form-input" rows={3} value={form.note} onChange={set('note')}
           placeholder={kind.key === 'away' ? 'Where you will be, and the best number to reach you.' : kind.key === 'admitted' ? 'Which hospital, and why.' : ''}
           style={{ height: 'auto', padding: '10px 12px' }} />
       </div>

@@ -49,7 +49,7 @@ class TwoFactorController extends Controller
     public function confirmSetup(Request $request): JsonResponse
     {
         $data = $request->validate([
-            'code' => ['required', 'string', 'size:6'],
+            'code' => ['required', 'digits:6'],
         ]);
 
         $user = $request->user();
@@ -152,7 +152,7 @@ class TwoFactorController extends Controller
     {
         $data = $request->validate([
             'challenge_token' => ['required', 'string'],
-            'code' => ['required', 'string', 'size:6'],
+            'code' => ['required', 'digits:6'],
         ]);
 
         $rlKey = '2fa-login-verify:'.$data['challenge_token'];

@@ -6,6 +6,7 @@ import { toast } from '../utils/toast';
 import { firstTextError, passwordProblem } from '../utils/validation';
 import GoogleAuthButton from './GoogleAuthButton';
 import { API_BASE } from '../config';
+import { CheckedInput, CheckedArea } from './CheckedField';
 
 const Login = ({ onLoginSuccess, onCreateAccount, onOpenPortal }) => {
   const [email, setEmail] = useState('');
@@ -913,7 +914,7 @@ const Login = ({ onLoginSuccess, onCreateAccount, onOpenPortal }) => {
 
               <div className="form-group">
                 <label className="form-label">Your explanation *</label>
-                <textarea
+                <CheckedArea label="Explanation" min={20} max={5000}
                   className="form-input"
                   value={appealExplanation}
                   onChange={(e) => setAppealExplanation(e.target.value)}
@@ -1077,7 +1078,7 @@ const Login = ({ onLoginSuccess, onCreateAccount, onOpenPortal }) => {
                   <div className="form-group">
                     <label className="form-label">New password</label>
                     <div className="form-input-wrap">
-                      <input
+                      <CheckedInput kind="password"
                         className="form-input"
                         type={showNewPassword ? 'text' : 'password'}
                         value={newPassword}

@@ -1,0 +1,26 @@
+{
+  "name": {
+    "good": ["Sara Malik", "Mary-Jane O'Brien", "Dr. Singh", "Ng Li", "Krzysztof Nowak", "عائشہ خان"],
+    "bad": ["45233212314234", "Sara2", "A", "<b>Sara</b>", "Dfsdgsdfgdfsg", "Aaaaaa", "Sara@Malik"]
+  },
+  "phone": {
+    "good": ["0300-1234567", "03001234567", "+92 300 1234567", "051-1234567", "+92 51 1234567", "+44 20 7946 0958"],
+    "bad": ["dfsdgsdfgdfsg", "12", "0300-", "0300-12345678", "0300-123456", "0000000000", "00000000000", "+0000000000", "+92 000 1234567", "+92 300 123456", "3001234567", "0300-12a4567"]
+  },
+  "cnic": {
+    "good": ["35202-1234567-1", "00000-0003401-2"],
+    "bad": ["3520212345671", "35202-1234567", "abcde-fghijkl-m", "00000-0000000-0", "11111-1111111-1"]
+  },
+  "hospitalNumber": {
+    "good": ["PMDC-AKU-1985-001", "SHC-AKU-1985-LIC", "LIC-PMDC-001", "PHSA-2024-001"],
+    "bad": ["12345678", "PMDC001", "PMDC-", "PMDC-AKU-LIC", "PMDC-AKU 1985", "-----", "P-1-2"]
+  },
+  "label": {
+    "good": ["Transplant Coordinator", "Covid-19 pneumonia", "End-Stage Renal Disease (ESRD)", "Hirschsprung's disease", "MBBS FCPS", "ICU", "Theatre 1", "Arrhythmia"],
+    "bad": ["45233212314234", "dfsdgsdfgdfsg", "Nurse sdfghjkl", "aaaa", "Nurseeeeee", "4", "@#$%", "<script>alert</script>", "A1234567"]
+  },
+  "text": {
+    "good": ["BP 120/80, Cr 1.2, stable", "House 12, Street 4, G-9/1, Islamabad", "Creatinine: 8.2 mg/dL, GFR: 12", "Please chck the hstry with thrmbsts notes again", "اچھی صحت ہے"],
+    "bad": ["0000000", "dfsdgsdfgdfsg", "zzzz zzzz", "sdfsdfsdf kjhkjhkjh", "!!!!", "ab12345678901"]
+  }
+}

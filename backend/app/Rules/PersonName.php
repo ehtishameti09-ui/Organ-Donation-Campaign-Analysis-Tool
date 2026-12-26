@@ -34,7 +34,7 @@ class PersonName implements ValidationRule
             $fail('The :attribute can only contain letters, spaces, hyphens, apostrophes and periods.');
             return;
         }
-        if (preg_match_all('/\p{L}/u', $v) < 2) {
+        if (preg_match_all('/\p{L}/u', $v) < 2 || MeaningfulText::mashed($v)) {
             $fail('Please enter a valid :attribute.');
         }
     }

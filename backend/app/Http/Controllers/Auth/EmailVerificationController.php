@@ -40,7 +40,7 @@ class EmailVerificationController extends Controller
     public function start(Request $request): JsonResponse
     {
         $data = $request->validate([
-            'email' => ['required', 'email:rfc,strict', 'max:191', 'regex:/^[A-Za-z0-9._%+\-]+@(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,24}$/'],
+            'email' => ['required', ...\App\Rules\EmailAddress::rules()],
         ]);
         $email = strtolower(trim($data['email']));
 

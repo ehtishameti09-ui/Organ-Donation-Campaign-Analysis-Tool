@@ -1,9 +1,10 @@
 import { useState, useMemo, useEffect } from 'react';
-import { getDonors, getRecipients, addPatientRecord, editPatientRecord, calculateAgeFromDOB, capitalizeName, validateName, validateEmail } from '../utils/auth';
+import { getDonors, getRecipients, addPatientRecord, editPatientRecord, calculateAgeFromDOB, capitalizeName, validateName, validateEmail, validatePhone } from '../utils/auth';
 import { toast } from '../utils/toast';
-import { firstTextError } from '../utils/validation';
+import { firstTextError, today } from '../utils/validation';
 import { ORGANS } from '../utils/organs';
 import { useEmailField, EmailFieldError } from './EmailField';
+import { CheckedInput, CheckedArea } from './CheckedField';
 
 const BLOOD_TYPES = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'];
 
@@ -75,9 +76,13 @@ const DataEntryDashboard = ({ currentUser }) => {
     const textError = firstTextError([
       [formData.address, 'Address', { max: 500 }],
       [formData.diagnosis, 'Diagnosis', { mode: 'label', max: 500 }],
-      [formData.medicalHistory, 'Medical history', {}],
+      [formData.medicalHistory, 'Medical history', { max: 5000 }],
     ]);
     if (textError) { toast(textError, 'error'); return; }
+    if (formData.phone && formData.phone !== editingRecord?.phone) {
+      const phoneCheck = validatePhone(formData.phone);
+      if (!phoneCheck.ok) { toast(phoneCheck.error, 'error'); return; }
+    }
     // Email is optional when editing (field is disabled); validate only when supplied.
     if (formData.email && formData.email.trim() !== '') {
       const emailCheck = validateEmail(formData.email);
@@ -229,7 +234,7 @@ const DataEntryDashboard = ({ currentUser }) => {
               <div className="grid2">
                 <div className="form-group">
                   <label className="form-label">Full Name *</label>
-                  <input className="form-input" value={formData.name}
+                  <CheckedInput kind="name" label="Full name" className="form-input" value={formData.name}
                     onChange={e => setFormData(p => ({ ...p, name: capitalizeName(e.target.value.slice(0, 60)) }))}
                     placeholder="e.g. Ali Hassan" maxLength={60} required />
                 </div>
@@ -244,7 +249,7 @@ const DataEntryDashboard = ({ currentUser }) => {
               <div className="grid3">
                 <div className="form-group">
                   <label className="form-label">Date of Birth</label>
-                  <input className="form-input" type="date" value={formData.dob}
+                  <CheckedInput kind="date" label="Date of birth" min="1900-01-02" max={today()} className="form-input" type="date" value={formData.dob}
                     onChange={e => {
                       const dob = e.target.value;
                       const age = calculateAgeFromDOB(dob);
@@ -253,8 +258,8 @@ const DataEntryDashboard = ({ currentUser }) => {
                 </div>
                 <div className="form-group">
                   <label className="form-label">Age</label>
-                  <input className="form-input" type="number" value={formData.age}
-                    onChange={e => setFormData(p => ({ ...p, age: e.target.value }))} placeholder="Age" min="1" max="120" />
+                  <CheckedInput kind="number" label="Age" step="1" className="form-input" type="number" value={formData.age}
+                    onChange={e => setFormData(p => ({ ...p, age: e.target.value }))} placeholder="Age" min="0" max="120" />
                 </div>
                 <div className="form-group">
                   <label className="form-label">Gender</label>
@@ -278,12 +283,12 @@ const DataEntryDashboard = ({ currentUser }) => {
               <div className="grid2">
                 <div className="form-group">
                   <label className="form-label">Phone</label>
-                  <input className="form-input" value={formData.phone}
+                  <CheckedInput kind="phone" className="form-input" value={formData.phone}
                     onChange={e => setFormData(p => ({ ...p, phone: e.target.value }))} placeholder="03XX-XXXXXXX" />
                 </div>
                 <div className="form-group">
                   <label className="form-label">Address</label>
-                  <input className="form-input" value={formData.address}
+                  <CheckedInput kind="text" label="Address" max={500} className="form-input" value={formData.address}
                     onChange={e => setFormData(p => ({ ...p, address: e.target.value }))} placeholder="City, Province" />
                 </div>
               </div>
@@ -317,7 +322,7 @@ const DataEntryDashboard = ({ currentUser }) => {
                     </div>
                     <div className="form-group">
                       <label className="form-label">Diagnosis</label>
-                      <input className="form-input" value={formData.diagnosis}
+                      <CheckedInput kind="label" label="Diagnosis" max={500} className="form-input" value={formData.diagnosis}
                         onChange={e => setFormData(p => ({ ...p, diagnosis: e.target.value }))} placeholder="Primary diagnosis" />
                     </div>
                   </div>
@@ -330,7 +335,7 @@ const DataEntryDashboard = ({ currentUser }) => {
 
               <div className="form-group">
                 <label className="form-label">Medical History</label>
-                <textarea className="form-input" rows={3} value={formData.medicalHistory}
+                <CheckedArea label="Medical history" max={5000} className="form-input" rows={3} value={formData.medicalHistory}
                   onChange={e => setFormData(p => ({ ...p, medicalHistory: e.target.value }))} placeholder="Previous conditions, surgeries, medications..." />
               </div>
 

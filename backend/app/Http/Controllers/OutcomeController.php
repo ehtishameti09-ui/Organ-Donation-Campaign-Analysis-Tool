@@ -187,7 +187,7 @@ class OutcomeController extends Controller
         $scope = $this->scope($request, true);
         $data = $request->validate([
             'milestone'   => ['required', Rule::in(TransplantFollowUp::milestoneKeys())],
-            'scheduled_at'=> 'required|date',
+            'scheduled_at'=> 'required|date|before:+6 years',
             'timezone'    => ['nullable', 'timezone'],
             'location'    => ['nullable', 'string', 'max:180', MeaningfulText::freeText()],
             'notes'       => ['nullable', 'string', 'max:1000', MeaningfulText::freeText()],

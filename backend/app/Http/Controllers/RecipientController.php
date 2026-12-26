@@ -63,7 +63,7 @@ class RecipientController extends Controller
 
         if (is_string($request->input('organ_needed'))) $request->merge(['organ_needed' => strtolower(trim($request->input('organ_needed')))]);
         $data = $request->validate([
-            'cnic' => ['required', 'regex:/^\d{5}-\d{7}-\d$/'],
+            'cnic' => ['required', new \App\Rules\ValidCnic],
             'dob' => ['required', 'date_format:Y-m-d', 'before:today', 'after:1900-01-01'],
             'gender' => ['required', Rule::in(['Male', 'Female', 'Other'])],
             'blood_type' => ['required', Rule::in(['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'])],
@@ -75,8 +75,8 @@ class RecipientController extends Controller
             'comorbidity' => ['nullable', 'numeric', 'min:0', 'max:10'],
             'treating_doctor' => ['nullable', 'string', 'max:191', new PersonName],
             'current_hospital' => ['nullable', 'string', 'max:191', MeaningfulText::label()],
-            'medical_history' => ['nullable', 'string', MeaningfulText::freeText()],
-            'current_medications' => ['nullable', 'string', MeaningfulText::freeText()],
+            'medical_history' => ['nullable', 'string', 'max:5000', MeaningfulText::freeText()],
+            'current_medications' => ['nullable', 'string', 'max:2000', MeaningfulText::freeText()],
             'emergency_contact_name' => ['nullable', 'string', 'max:191', new PersonName],
             'emergency_contact_phone' => ['nullable', 'string', 'max:30', new \App\Rules\ValidPhone],
             'emergency_contact_relation' => ['nullable', 'string', 'max:50', MeaningfulText::label()],
@@ -88,14 +88,14 @@ class RecipientController extends Controller
             'patient_name' => ['required_if:account_type,guardian', 'nullable', 'string', 'max:120', new PersonName],
             'guardian_name' => ['required_if:account_type,guardian', 'nullable', 'string', 'max:120', new PersonName],
             'guardian_relationship' => ['required_if:account_type,guardian', 'nullable', 'string', 'max:40', MeaningfulText::label()],
-            'guardian_cnic' => ['required_if:account_type,guardian', 'nullable', 'regex:/^\d{5}-\d{7}-\d$/'],
+            'guardian_cnic' => ['required_if:account_type,guardian', 'nullable', 'different:cnic', new \App\Rules\ValidCnic],
             'guardian_phone' => ['required_if:account_type,guardian', 'nullable', 'string', 'max:30', new \App\Rules\ValidPhone],
         ], [
             'patient_name.required_if' => "The patient's (child's) full name is required for a guardian account.",
             'guardian_name.required_if' => "The guardian's full name is required.",
             'guardian_relationship.required_if' => 'Please state your relationship to the patient.',
             'guardian_cnic.required_if' => "The guardian's CNIC is required.",
-            'guardian_cnic.regex' => "Guardian CNIC must be in the format XXXXX-XXXXXXX-X.",
+            'guardian_cnic.different' => "The guardian's CNIC and the patient's cannot be the same.",
             'guardian_phone.required_if' => "The guardian's phone number is required.",
         ]);
 
@@ -316,7 +316,7 @@ class RecipientController extends Controller
 
         $data = $request->validate([
             'action' => ['required', Rule::in(['approve', 'reject', 'request_info'])],
-            'notes' => ['nullable', 'string', MeaningfulText::freeText()],
+            'notes' => ['nullable', 'string', 'max:2000', MeaningfulText::freeText()],
         ]);
 
         $done = ['approve' => 'approved', 'reject' => 'rejected', 'request_info' => 'sent back for more information'][$data['action']];

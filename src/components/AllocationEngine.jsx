@@ -17,6 +17,7 @@ import HelpPanel from './HelpPanel';
 import { PolicyVersions, SCORE_COLORS } from './AllocationPolicies';
 import Pagination, { usePagination } from './Pagination';
 import { AvailabilityFlags } from './PatientUpdates';
+import { CheckedInput, CheckedArea } from './CheckedField';
 
 /** Shown before a decision when the patient has reported being unavailable. */
 const AvailabilityWarning = ({ flags }) => (flags && flags.length ? (
@@ -438,7 +439,7 @@ const DecisionModal = ({ target, runId, overrideReason, setOverrideReason, submi
                 <strong>Override Justification Required.</strong> You're selecting rank #{target.rank} instead of the engine's #1 recommendation. Reason will be permanently logged and counted in bias-detection analytics.
               </div>
               <label className="form-label">Justification (minimum 20 characters)</label>
-              <textarea
+              <CheckedArea label="Reason" min={20} max={2000}
                 className="form-input"
                 rows="4"
                 value={overrideReason}
@@ -554,7 +555,7 @@ const SimulationTab = ({ runs }) => {
           {['urgency', 'waiting', 'survival', 'age', 'distance'].map(k => (
             <div key={k}>
               <label className="form-label" style={{ textTransform: 'capitalize' }}>{k}</label>
-              <input type="number" min="0" max="100" className="form-input"
+              <CheckedInput kind="number" label="Weight" type="number" min="0" max="100" className="form-input"
                 value={weights[k]} onChange={e => setWeights({ ...weights, [k]: e.target.value })} />
             </div>
           ))}
@@ -1055,7 +1056,7 @@ const AutoMatchTab = ({ onAction }) => {
               </div>
 
               <label className="form-label">Reason</label>
-              <textarea
+              <CheckedArea label="Reason" min={20} max={2000}
                 className="form-input"
                 rows="4"
                 value={overrideReason}

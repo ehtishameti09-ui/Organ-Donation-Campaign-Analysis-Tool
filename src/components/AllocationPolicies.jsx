@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import { getAllocationPoliciesViaAPI, createAllocationPolicyViaAPI, activateAllocationPolicyViaAPI } from '../utils/api';
 import { toast } from '../utils/toast';
-import { firstTextError } from '../utils/validation';
+import { codeProblem, firstTextError } from '../utils/validation';
 import HelpPanel from './HelpPanel';
+import { CheckedInput, CheckedArea } from './CheckedField';
 
 export const SCORE_COLORS = {
   urgency:  '#d63e3e',
@@ -36,6 +37,8 @@ export const PolicyVersions = ({ policies, onChange, canManage = false }) => {
       [newPolicy.name, 'Policy name', { mode: 'label', required: true, max: 100 }],
       [newPolicy.description, 'Description', { max: 500 }],
     ]);
+    if (codeProblem(newPolicy.version)) { toast(`Version: ${codeProblem(newPolicy.version)}`, 'error'); return; }
+    if (Object.values(newPolicy.weights).some((w) => w === '' || Number(w) < 0)) { toast('Every weight must be 0 or more.', 'error'); return; }
     if (policyError) { toast(policyError, 'error'); return; }
     if (Math.abs(weightSum - 100) > 0.01) {
       toast(`Weights must sum to 100 (got ${weightSum})`, 'error');
@@ -110,18 +113,18 @@ export const PolicyVersions = ({ policies, onChange, canManage = false }) => {
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginBottom: '12px' }}>
             <div>
               <label className="form-label">Version *</label>
-              <input className="form-input" placeholder="e.g. 2.0-pediatric"
+              <CheckedInput kind="code" max={30} className="form-input" placeholder="e.g. 2.0-pediatric"
                 value={newPolicy.version} onChange={e => setNewPolicy({ ...newPolicy, version: e.target.value })} />
             </div>
             <div>
               <label className="form-label">Name *</label>
-              <input className="form-input" placeholder="e.g. Pediatric Priority Policy"
+              <CheckedInput kind="label" label="Policy name" max={100} className="form-input" placeholder="e.g. Pediatric Priority Policy"
                 value={newPolicy.name} onChange={e => setNewPolicy({ ...newPolicy, name: e.target.value })} />
             </div>
           </div>
           <div style={{ marginBottom: '12px' }}>
             <label className="form-label">Description</label>
-            <textarea className="form-input" rows="2"
+            <CheckedArea label="Description" max={500} className="form-input" rows="2"
               value={newPolicy.description} onChange={e => setNewPolicy({ ...newPolicy, description: e.target.value })} />
           </div>
           <label className="form-label">Weights (must total 100)</label>
@@ -129,7 +132,7 @@ export const PolicyVersions = ({ policies, onChange, canManage = false }) => {
             {['urgency', 'waiting', 'survival', 'age', 'distance'].map(k => (
               <div key={k}>
                 <div style={{ fontSize: '11px', color: 'var(--text2)', textTransform: 'capitalize', marginBottom: '4px' }}>{k}</div>
-                <input type="number" min="0" max="100" className="form-input"
+                <CheckedInput kind="number" label="Weight" type="number" min="0" max="100" className="form-input"
                   value={newPolicy.weights[k]}
                   onChange={e => setNewPolicy({ ...newPolicy, weights: { ...newPolicy.weights, [k]: e.target.value } })} />
               </div>

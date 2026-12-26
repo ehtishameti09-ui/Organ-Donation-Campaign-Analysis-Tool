@@ -3,6 +3,7 @@ import { hospitalReviewCase, getHospitalAssignedCases } from '../utils/auth';
 import { toast } from '../utils/toast';
 import { firstTextError } from '../utils/validation';
 import Pagination, { usePagination } from './Pagination';
+import { CheckedArea } from './CheckedField';
 
 const DoctorDashboard = ({ currentUser }) => {
   const [tab, setTab] = useState('incoming');
@@ -250,7 +251,7 @@ const DoctorDashboard = ({ currentUser }) => {
               <label className="form-label">
                 {reviewAction === 'reject' ? 'Reason for Rejection *' : reviewAction === 'request_info' ? 'What info is needed? *' : 'Notes (optional)'}
               </label>
-              <textarea className="form-input" rows={4} value={reviewNotes} onChange={e => setReviewNotes(e.target.value)}
+              <CheckedArea label="Notes" max={2000} className="form-input" rows={4} value={reviewNotes} onChange={e => setReviewNotes(e.target.value)}
                 placeholder={reviewAction === 'reject' ? 'Explain why this case is being rejected...' : reviewAction === 'request_info' ? 'Specify the additional documents or information needed...' : 'Add any notes...'} />
             </div>
 

@@ -23,6 +23,7 @@ use Illuminate\Contracts\Validation\ValidationRule;
  *    punctuation, so "Covid-19 pneumonia" passes and "13212431241" does not.
  *
  * Both refuse control characters and text made of one repeated letter ("aaaa").
+ * So is text typed by mashing the keyboard ("dfsdgsdfg"), see mashed().
  * Empty values pass: whether the field is required is the field's own rule.
  */
 class MeaningfulText implements ValidationRule
@@ -34,6 +35,21 @@ class MeaningfulText implements ValidationRule
     public static function freeText(): self { return new self(false); }
 
     public static function label(): self { return new self(true); }
+
+    /**
+     * Keys hit at random: one letter four times in a row, or a word of six or
+     * more plain letters with no vowel in it. Capitals are left alone, because
+     * "MBBS FCPS" is a real answer. In a long note one odd word is a typing
+     * mistake, so there at least half of the words have to be like that.
+     */
+    public static function mashed(string $v, bool $anyWord = true): bool
+    {
+        preg_match_all('/\p{L}{2,}/u', $v, $m);
+        $bad = array_filter($m[0], fn ($w) => preg_match('/(\p{L})\1{3,}/iu', $w)
+            || (preg_match('/^[A-Za-z]{6,}$/', $w) && !preg_match('/[aeiouy]/i', $w) && $w !== strtoupper($w)));
+
+        return $bad && ($anyWord || count($bad) * 2 >= count($m[0]));
+    }
 
     public function validate(string $attribute, mixed $value, Closure $fail): void
     {
@@ -64,6 +80,11 @@ class MeaningfulText implements ValidationRule
         // "aaaa" or "zz zz": letters, but not words.
         $distinct = count(array_unique(preg_split('//u', mb_strtolower(preg_replace('/[^\p{L}]/u', '', $v)), -1, PREG_SPLIT_NO_EMPTY)));
         if ($distinct < 2) {
+            $fail('The :attribute does not look like real text.');
+            return;
+        }
+
+        if (self::mashed($v, $this->label)) {
             $fail('The :attribute does not look like real text.');
             return;
         }

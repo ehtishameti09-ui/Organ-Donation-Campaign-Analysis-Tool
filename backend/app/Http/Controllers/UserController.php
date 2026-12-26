@@ -74,7 +74,7 @@ class UserController extends Controller
     {
         $data = $request->validate([
             'name' => ['required', 'string', 'max:60', new PersonName],
-            'email' => ['required', 'email', Rule::unique('users', 'email')],
+            'email' => ['required', ...\App\Rules\EmailAddress::rules(), Rule::unique('users', 'email')],
             'password' => ['required', new StrongPassword],
             'phone' => ['nullable', 'string', 'max:30', new \App\Rules\ValidPhone],
             'linked_hospital_id' => ['nullable', 'integer', 'exists:users,id'],
@@ -145,9 +145,9 @@ class UserController extends Controller
 
         $data = $request->validate([
             'name'           => ['required', 'string', 'max:60', new PersonName],
-            'email'          => ['required', 'email', Rule::unique('users', 'email')],
+            'email'          => ['required', ...\App\Rules\EmailAddress::rules(), Rule::unique('users', 'email')],
             'password'       => ['required', new StrongPassword],
-            'phone'          => ['nullable', 'string', 'max:30'],
+            'phone'          => ['nullable', 'string', 'max:30', new \App\Rules\ValidPhone],
             'role'           => ['required', Rule::in(['doctor', 'data_entry', 'auditor'])],
             'department'     => ['nullable', 'string', 'max:100', MeaningfulText::label()],
             'specialization' => ['nullable', 'string', 'max:100', MeaningfulText::label()],
@@ -211,7 +211,7 @@ class UserController extends Controller
     {
         $data = $request->validate([
             'name' => ['sometimes', 'string', 'max:60', ...$this->ifChanged($request, 'name', $user->name, new PersonName)],
-            'phone' => ['sometimes', 'nullable', 'string', 'max:30', new \App\Rules\ValidPhone],
+            'phone' => ['sometimes', 'nullable', 'string', 'max:30', ...$this->ifChanged($request, 'phone', $user->phone, new \App\Rules\ValidPhone)],
             // Bans and deletions have their own actions, which record who and why.
             'status' => ['sometimes', Rule::in(['pending', 'approved', 'info_requested', 'registered', 'submitted', 'rejected'])],
             'role' => ['sometimes', Rule::in(['super_admin', 'admin', 'hospital', 'doctor', 'data_entry', 'auditor', 'donor', 'recipient'])],
@@ -227,8 +227,8 @@ class UserController extends Controller
 
             // Hospital profile fields — accepted as flat keys for convenience
             'hospitalName'        => ['sometimes', 'nullable', 'string', 'max:120', ...$this->ifChanged($request, 'hospitalName', $user->hospitalProfile?->hospital_name, MeaningfulText::label())],
-            'registrationNumber'  => ['sometimes', 'nullable', 'string', 'max:50', 'regex:/^[A-Z]{2,}[\-\/][A-Z0-9]+(?:[\-\/][A-Z0-9]+)+$/'],
-            'licenseNumber'       => ['sometimes', 'nullable', 'string', 'max:50', 'regex:/^[A-Z]{2,}[\-\/][A-Z0-9]+(?:[\-\/][A-Z0-9]+)+$/'],
+            'registrationNumber'  => ['sometimes', 'nullable', 'string', 'max:50', ...$this->ifChanged($request, 'registrationNumber', $user->hospitalProfile?->registration_number, new \App\Rules\HospitalNumber)],
+            'licenseNumber'       => ['sometimes', 'nullable', 'string', 'max:50', ...$this->ifChanged($request, 'licenseNumber', $user->hospitalProfile?->license_number, new \App\Rules\HospitalNumber)],
             'hospitalAddress'     => ['sometimes', 'nullable', 'string', 'max:255', ...$this->ifChanged($request, 'hospitalAddress', $user->hospitalProfile?->hospital_address, MeaningfulText::freeText())],
             'contactPerson'       => ['sometimes', 'nullable', 'string', 'max:120', ...$this->ifChanged($request, 'contactPerson', $user->hospitalProfile?->contact_person, new PersonName)],
             'city'                => ['sometimes', 'nullable', 'string', 'max:80', ...$this->ifChanged($request, 'city', $user->hospitalProfile?->city, MeaningfulText::label())],
@@ -237,8 +237,8 @@ class UserController extends Controller
             // so a hospital that signed up with Google sent them and they were
             // silently dropped.
             'hospital_profile'    => ['sometimes', 'array'],
-            'hospital_profile.registration_number' => ['sometimes', 'nullable', 'string', 'min:5', 'max:50'],
-            'hospital_profile.license_number'      => ['sometimes', 'nullable', 'string', 'min:5', 'max:50', 'different:hospital_profile.registration_number'],
+            'hospital_profile.registration_number' => ['sometimes', 'nullable', 'string', 'min:5', 'max:50', ...$this->ifChanged($request, 'hospital_profile.registration_number', $user->hospitalProfile?->registration_number, new \App\Rules\HospitalNumber)],
+            'hospital_profile.license_number'      => ['sometimes', 'nullable', 'string', 'min:5', 'max:50', 'different:hospital_profile.registration_number', ...$this->ifChanged($request, 'hospital_profile.license_number', $user->hospitalProfile?->license_number, new \App\Rules\HospitalNumber)],
             'hospital_profile.hospital_name'    => ['sometimes', 'nullable', 'string', 'max:191', ...$this->ifChanged($request, 'hospital_profile.hospital_name', $user->hospitalProfile?->hospital_name, MeaningfulText::label())],
             'hospital_profile.hospital_address' => ['sometimes', 'nullable', 'string', 'max:500', ...$this->ifChanged($request, 'hospital_profile.hospital_address', $user->hospitalProfile?->hospital_address, MeaningfulText::freeText())],
             'hospital_profile.contact_person'   => ['sometimes', 'nullable', 'string', 'max:191', ...$this->ifChanged($request, 'hospital_profile.contact_person', $user->hospitalProfile?->contact_person, new PersonName)],
@@ -246,10 +246,10 @@ class UserController extends Controller
 
             // Donor-profile fields — accepted as flat camelCase keys
             'donationConsent'    => ['sometimes', 'boolean'],
-            'donationWillingness'=> ['sometimes', 'string', 'max:20'],
+            'donationWillingness'=> ['sometimes', 'string', 'max:20', 'regex:/^[A-Za-z _\-]+$/D'],
             'familyNotified'     => ['sometimes', 'boolean'],
             'pledgedOrgans'      => ['sometimes', 'array', 'max:20'],
-            'pledgedOrgans.*'    => ['string', 'max:40'],
+            'pledgedOrgans.*'    => ['string', 'max:40', 'regex:/^[A-Za-z _\-]+$/D'],
             'donationType'       => ['sometimes', Rule::in(['deceased', 'living', 'both'])],
             'familyInformed'     => ['sometimes', 'boolean'],
             'nextOfKin'          => ['sometimes', 'nullable', 'string', 'max:191', ...$this->ifChanged($request, 'nextOfKin', $user->donorProfile?->next_of_kin, new PersonName)],
@@ -257,14 +257,11 @@ class UserController extends Controller
             'availableForUrgent' => ['sometimes', 'boolean'],
 
             // Recipient-profile fields — accepted as flat camelCase keys
-            'organNeeded'        => ['sometimes', 'nullable', 'string', 'max:60'],
-            'bloodCompatibility' => ['sometimes', 'nullable', 'string', 'max:191'],
+            'organNeeded'        => ['sometimes', 'nullable', 'string', 'max:60', 'regex:/^[A-Za-z _\-]+$/D'],
+            'bloodCompatibility' => ['sometimes', 'nullable', 'string', 'max:191', 'regex:/^[ABOabo+\-,\/ ]+$/D'],
             'urgencySelf'        => ['sometimes', 'nullable', 'integer', 'min:1', 'max:10'],
-            'waitingListVisibility' => ['sometimes', 'nullable', 'string', 'max:30'],
+            'waitingListVisibility' => ['sometimes', 'nullable', 'string', 'max:30', 'regex:/^[A-Za-z _\-]+$/D'],
             'travelReady'        => ['sometimes', 'boolean'],
-        ], [
-            'registrationNumber.regex' => 'Registration number must follow format like PMDC-AKU-1985-001 (uppercase code + dashes/numbers).',
-            'licenseNumber.regex'      => 'License number must follow format like SHC-AKU-1985-LIC (uppercase code + dashes/numbers).',
         ]);
 
         // ---------------------------------------------------------------- authorization
@@ -505,8 +502,8 @@ class UserController extends Controller
     public function destroy(Request $request, User $user): JsonResponse
     {
         $data = $request->validate([
-            'reason' => ['required', 'string', 'min:10', MeaningfulText::freeText()],
-            'category' => ['required', 'string', 'max:60'],
+            'reason' => ['required', 'string', 'min:10', 'max:2000', MeaningfulText::freeText()],
+            'category' => ['required', 'string', 'max:60', 'regex:/^[A-Za-z0-9 _\-]+$/D'],
         ]);
 
         if ($user->is_deleted) {
@@ -570,9 +567,9 @@ class UserController extends Controller
     public function ban(Request $request, User $user): JsonResponse
     {
         $data = $request->validate([
-            'category' => ['required', 'string', 'max:60'],
+            'category' => ['required', 'string', 'max:60', 'regex:/^[A-Za-z0-9 _\-]+$/D'],
             'category_label' => ['nullable', 'string', 'max:120'],
-            'detailed_reason' => ['required', 'string', 'min:10', MeaningfulText::freeText()],
+            'detailed_reason' => ['required', 'string', 'min:10', 'max:2000', MeaningfulText::freeText()],
             'ban_type' => ['required', Rule::in(['warning', 'temporary', 'permanent'])],
             'duration' => ['nullable', 'required_if:ban_type,temporary', 'integer', 'min:1', 'max:3650'], // days for temporary
         ]);
@@ -834,7 +831,7 @@ class UserController extends Controller
     public function deleteSelf(Request $request): JsonResponse
     {
         $data = $request->validate([
-            'reason' => ['required', 'string', 'min:10', MeaningfulText::freeText()],
+            'reason' => ['required', 'string', 'min:10', 'max:2000', MeaningfulText::freeText()],
             'confirmation' => ['required', 'in:DELETE'],
         ]);
         $user = $request->user();

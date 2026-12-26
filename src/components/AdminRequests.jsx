@@ -9,8 +9,9 @@ import {
 import { validateEmail, validateName, validatePhone, getAllUsers, banUser, softDeleteUser, unbanUser, restoreUser, BAN_CATEGORIES, capitalizeName } from '../utils/auth';
 import { useEmailField, EmailFieldError } from './EmailField';
 import { toast } from '../utils/toast';
-import { firstTextError } from '../utils/validation';
+import { firstTextError, passwordProblem } from '../utils/validation';
 import Pagination, { usePagination } from './Pagination';
+import { CheckedInput, CheckedArea } from './CheckedField';
 
 const STATUS_BADGE = {
   pending:   { label: 'Pending Review', cls: 'badge-amber' },
@@ -505,7 +506,7 @@ const HospitalRequestForm = ({ onSubmitted }) => {
           <div className="grid2" style={{ gap: '12px' }}>
             <div>
               <label className="form-label" htmlFor="ar-name">Full name *</label>
-              <input id="ar-name" className="form-input" placeholder="Dr Sara Malik" maxLength={60}
+              <CheckedInput kind="name" label="Full name" id="ar-name" className="form-input" placeholder="Dr Sara Malik" maxLength={60}
                 value={data.requested_admin_name}
                 onChange={e => set('requested_admin_name', capitalizeName(e.target.value))} />
             </div>
@@ -519,20 +520,20 @@ const HospitalRequestForm = ({ onSubmitted }) => {
             </div>
             <div>
               <label className="form-label" htmlFor="ar-title">Job title at the hospital *</label>
-              <input id="ar-title" className="form-input" placeholder="Transplant Coordinator" maxLength={80}
+              <CheckedInput kind="label" label="Job title" min={2} id="ar-title" className="form-input" placeholder="Transplant Coordinator" maxLength={80}
                 value={data.requested_admin_designation}
                 onChange={e => set('requested_admin_designation', e.target.value)} />
             </div>
             <div>
               <label className="form-label" htmlFor="ar-phone">Work phone *</label>
-              <input id="ar-phone" className="form-input" type="tel" placeholder="0300-1234567" maxLength={30}
+              <CheckedInput kind="phone" id="ar-phone" className="form-input" type="tel" placeholder="0300-1234567" maxLength={30}
                 value={data.requested_admin_phone}
                 onChange={e => set('requested_admin_phone', e.target.value)} />
             </div>
           </div>
           <div style={{ marginTop: '10px' }}>
             <label className="form-label" htmlFor="ar-reason">Why does the hospital need this admin? *</label>
-            <textarea id="ar-reason" className="form-input" rows="3" maxLength={1000}
+            <CheckedArea label="Reason" min={20} id="ar-reason" className="form-input" rows="3" maxLength={1000}
               placeholder="e.g. Our transplant unit has grown and we need a second administrator for case review and staff accounts."
               value={data.justification}
               onChange={e => set('justification', e.target.value)} />
@@ -666,8 +667,9 @@ const SuperAdminRequestList = ({ requests, onChange }) => {
     if (notesError) { toast(notesError, 'error'); setBusy(false); return; }
     try {
       if (mode === 'approve') {
-        if (!password || password.length < 8) {
-          toast('Set a strong initial password (≥ 8 chars, mixed case, digit, special).', 'error');
+        const weak = passwordProblem(password);
+        if (weak) {
+          toast(weak, 'error');
           setBusy(false);
           return;
         }
@@ -804,18 +806,18 @@ const SuperAdminRequestList = ({ requests, onChange }) => {
               {mode === 'approve' ? (
                 <>
                   <label className="form-label">Initial Password *</label>
-                  <input type="text" className="form-input" placeholder="e.g. Welcome@2026"
+                  <CheckedInput kind="password" type="text" autoComplete="off" className="form-input" placeholder="12+ characters: Aa, 1, #"
                     value={password} onChange={e => setPassword(e.target.value)} />
                   <div style={{ fontSize: '11px', color: 'var(--text3)', marginTop: '4px' }}>
                     Communicate this password securely to the hospital. The admin should change it on first login.
                   </div>
                   <label className="form-label" style={{ marginTop: '12px' }}>Notes for the hospital (optional)</label>
-                  <textarea className="form-input" rows="2" value={notes} onChange={e => setNotes(e.target.value)} />
+                  <CheckedArea label="Notes" max={500} className="form-input" rows="2" value={notes} onChange={e => setNotes(e.target.value)} />
                 </>
               ) : (
                 <>
                   <label className="form-label">Reason for Rejection (≥ 10 characters) *</label>
-                  <textarea className="form-input" rows="4" value={notes} onChange={e => setNotes(e.target.value)}
+                  <CheckedArea label="Rejection reason" min={10} max={500} className="form-input" rows="4" value={notes} onChange={e => setNotes(e.target.value)}
                     placeholder="e.g. The hospital already has enough admins for its case volume." />
                   <div style={{ fontSize: '11px', color: notes.trim().length >= 10 ? 'var(--success)' : 'var(--text3)', marginTop: '4px' }}>
                     {notes.trim().length}/10 characters

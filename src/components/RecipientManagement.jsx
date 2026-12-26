@@ -10,6 +10,7 @@ import { ORGANS_LOWER as ORGANS } from '../utils/organs';
 import Pagination, { usePagination } from './Pagination';
 import DocumentViewer from './DocumentViewer';
 import { AvailabilityFlags, PatientUpdatesPanel, ReadinessSummary } from './PatientUpdates';
+import { CheckedInput, CheckedArea } from './CheckedField';
 
 // Document Lightbox Modal
 const DocumentLightboxModal = ({ doc, onClose }) => {
@@ -186,13 +187,13 @@ const RecipientManagement = ({ currentUser }) => {
   };
 
   const handleSaveCase = async () => {
-    if (!caseForm.diagnosis || !caseForm.age || !caseForm.organNeeded) {
+    if (!caseForm.diagnosis || caseForm.age === '' || caseForm.age == null || !caseForm.organNeeded) {
       toast('Please fill diagnosis, age, and organ needed.', 'error');
       return;
     }
     const textError = firstTextError([
-      [caseForm.diagnosis, 'Diagnosis', { mode: 'label', required: true, max: 500 }],
-      [caseForm.labValues, 'Lab values', {}],
+      [caseForm.diagnosis, 'Diagnosis', { mode: 'label', required: true, min: 3, max: 500 }],
+      [caseForm.labValues, 'Lab values', { max: 1000 }],
       [caseForm.clinicalNotes, 'Clinical notes', { max: 2000 }],
     ]);
     if (textError) { toast(textError, 'error'); return; }
@@ -534,17 +535,17 @@ const RecipientManagement = ({ currentUser }) => {
                 </div>
                 <div style={{ gridColumn: '1 / -1' }}>
                   <label className="form-label">Primary Diagnosis *</label>
-                  <input className="form-input" value={caseForm.diagnosis} onChange={e => handleFormChange('diagnosis', e.target.value)}
+                  <CheckedInput kind="label" label="Diagnosis" min={3} max={500} className="form-input" value={caseForm.diagnosis} onChange={e => handleFormChange('diagnosis', e.target.value)}
                     placeholder="e.g. End-Stage Renal Disease (ESRD)" />
                 </div>
                 <div>
                   <label className="form-label">Patient Age *</label>
-                  <input type="number" className="form-input" value={caseForm.age} onChange={e => handleFormChange('age', e.target.value)}
-                    min="1" max="100" placeholder="Age in years" />
+                  <CheckedInput kind="number" label="Age" step="1" type="number" className="form-input" value={caseForm.age} onChange={e => handleFormChange('age', e.target.value)}
+                    min="0" max="120" placeholder="Age in years" />
                 </div>
                 <div>
                   <label className="form-label">Lab Values (key metrics)</label>
-                  <input className="form-input" value={caseForm.labValues} onChange={e => handleFormChange('labValues', e.target.value)}
+                  <CheckedInput kind="text" label="Lab values" max={1000} className="form-input" value={caseForm.labValues} onChange={e => handleFormChange('labValues', e.target.value)}
                     placeholder="e.g. Creatinine: 8.2 mg/dL, GFR: 12" />
                 </div>
               </div>
@@ -568,7 +569,7 @@ const RecipientManagement = ({ currentUser }) => {
                 <div>
                   <label className="form-label">Comorbidity Score (0–10)</label>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                    <input type="range" min="0" max="10" step="0.5" value={caseForm.comorbidityScore || 3}
+                    <input type="range" min="0" max="10" step="0.5" value={caseForm.comorbidityScore ?? 3}
                       onChange={e => handleFormChange('comorbidityScore', e.target.value)}
                       style={{ flex: 1 }} />
                     <span style={{ fontSize: '16px', fontWeight: '700', color: 'var(--text1)', minWidth: '28px' }}>
@@ -592,7 +593,7 @@ const RecipientManagement = ({ currentUser }) => {
               {/* Clinical Notes */}
               <div style={{ marginBottom: '16px' }}>
                 <label className="form-label">Clinical Notes</label>
-                <textarea className="form-input" style={{ height: '80px', resize: 'vertical', paddingTop: '8px' }}
+                <CheckedArea label="Clinical notes" max={2000} className="form-input" style={{ height: '80px', resize: 'vertical', paddingTop: '8px' }}
                   value={caseForm.clinicalNotes} onChange={e => handleFormChange('clinicalNotes', e.target.value)}
                   placeholder="Additional clinical observations, treatment history, special requirements..." />
               </div>

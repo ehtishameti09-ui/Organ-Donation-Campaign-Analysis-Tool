@@ -59,7 +59,7 @@ class DonorController extends Controller
             $request->merge(['pledged_organs' => array_map(fn ($o) => is_string($o) ? strtolower(trim($o)) : $o, $request->input('pledged_organs'))]);
         }
         $data = $request->validate([
-            'cnic' => ['required', 'regex:/^\d{5}-\d{7}-\d$/'],
+            'cnic' => ['required', new \App\Rules\ValidCnic],
             'dob' => ['required', 'date_format:Y-m-d', 'before:today', 'after:1900-01-01'],
             'gender' => ['required', Rule::in(['Male', 'Female', 'Other'])],
             'blood_type' => ['required', Rule::in(['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'])],
@@ -70,8 +70,8 @@ class DonorController extends Controller
             'donation_type' => ['required', Rule::in(['deceased', 'living', 'both'])],
             'family_informed' => ['required', 'boolean'],
             'next_of_kin' => ['nullable', 'string', 'max:191', new PersonName],
-            'medical_history' => ['nullable', 'string', MeaningfulText::freeText()],
-            'current_medications' => ['nullable', 'string', MeaningfulText::freeText()],
+            'medical_history' => ['nullable', 'string', 'max:5000', MeaningfulText::freeText()],
+            'current_medications' => ['nullable', 'string', 'max:2000', MeaningfulText::freeText()],
             'emergency_contact_name' => ['nullable', 'string', 'max:191', new PersonName],
             'emergency_contact_phone' => ['nullable', 'string', 'max:30', new \App\Rules\ValidPhone],
             'emergency_contact_relation' => ['nullable', 'string', 'max:50', MeaningfulText::label()],
@@ -156,7 +156,7 @@ class DonorController extends Controller
 
         $data = $request->validate([
             'action' => ['required', Rule::in(['approve', 'reject', 'request_info'])],
-            'notes' => ['nullable', 'string', MeaningfulText::freeText()],
+            'notes' => ['nullable', 'string', 'max:2000', MeaningfulText::freeText()],
         ]);
 
         $done = ['approve' => 'approved', 'reject' => 'rejected', 'request_info' => 'sent back for more information'][$data['action']];
@@ -206,7 +206,7 @@ class DonorController extends Controller
         }
         $data = $request->validate([
             'full_name' => ['required', 'string', 'max:191', new PersonName],
-            'cnic' => ['required', 'regex:/^\d{5}-\d{7}-\d$/'],
+            'cnic' => ['required', new \App\Rules\ValidCnic],
             'signature' => ['required', 'string', 'max:191', new PersonName],
             'free_will_declared' => ['required', 'accepted'],
         ]);

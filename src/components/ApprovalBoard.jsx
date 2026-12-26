@@ -14,6 +14,7 @@ import { toast } from '../utils/toast';
 import { firstTextError } from '../utils/validation';
 import HelpPanel from './HelpPanel';
 import Pagination, { usePagination } from './Pagination';
+import { CheckedArea } from './CheckedField';
 
 const STAGE_META = {
   checklist: { label: 'Verification',   color: '#e8900a', hint: 'Checklist in progress' },
@@ -728,7 +729,7 @@ const CaseDetail = ({
                       <div style={{ fontSize: '12px', fontWeight: '600', marginBottom: '6px', color: '#7a5610' }}>
                         Why are you declining? (minimum {minReason} characters)
                       </div>
-                      <textarea
+                      <CheckedArea label="Reason" min={minReason} max={2000}
                         className="form-input"
                         value={offerReason}
                         onChange={e => setOfferReason(e.target.value)}
@@ -761,7 +762,7 @@ const CaseDetail = ({
             </>
           ) : (
             <>
-              <textarea
+              <CheckedArea label="Notes" max={2000}
                 className="form-input"
                 placeholder="Notes (optional) — recorded against your signature"
                 value={notes}
@@ -816,7 +817,7 @@ const CaseDetail = ({
                   <div style={{ fontSize: '12px', fontWeight: '600', marginBottom: '6px', color: '#8f2716' }}>
                     Rejection justification (minimum {minReason} characters)
                   </div>
-                  <textarea
+                  <CheckedArea label="Reason" min={minReason} max={2000}
                     className="form-input"
                     value={rejectReason}
                     onChange={e => setRejectReason(e.target.value)}

@@ -27,7 +27,7 @@ class AdminRequestController extends Controller
         $request->merge(['requested_admin_email' => strtolower(trim((string) $request->input('requested_admin_email')))]);
         $data = $request->validate([
             'requested_admin_name'        => ['required', 'string', 'max:60', new PersonName],
-            'requested_admin_email'       => ['required', 'email', 'max:120'],
+            'requested_admin_email'       => ['required', ...\App\Rules\EmailAddress::rules(120)],
             'requested_admin_designation' => ['required', 'string', 'min:2', 'max:80', MeaningfulText::label()],
             'requested_admin_phone'       => ['required', 'string', 'max:30', new ValidPhone],
             'justification'               => ['required', 'string', 'min:20', 'max:1000', MeaningfulText::freeText()],

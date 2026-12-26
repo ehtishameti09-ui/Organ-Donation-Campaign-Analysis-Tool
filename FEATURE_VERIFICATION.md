@@ -490,6 +490,7 @@ database and each page opened as each role. Pinned by `SystemAuditTest`.
 | 35 | Resubmitting a case after "more information needed" saved nothing | **Medium** |
 | 36 | Surgery bookings could be duplicated, put in the past or linked to the wrong organ | **Medium** |
 | 37 | Any hospital could change the allocation policy the whole network ranks with, or allocate from a run under another policy | **High** — now the super admin only; hospitals can read it and simulate, and are notified when it changes |
+| 38 | Form fields were checked only on submit, and unevenly: letters in phone fields, numbers or random letters as job titles, hospital numbers in any format, a staff phone the server never checked | **Medium** — every field is checked as it is typed (`CheckedField.jsx`) and again on the server; `tests/field-cases.json` tests both sides with the same values |
 
 ## The two that mattered most
 

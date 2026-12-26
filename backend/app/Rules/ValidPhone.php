@@ -50,6 +50,11 @@ class ValidPhone implements ValidationRule
             return;
         }
 
+        if (count(array_unique(str_split($digits))) === 1) {
+            $fail('Please enter a real phone number.');
+            return;
+        }
+
         // International form: must begin with '+' followed by a 1–3 digit
         // country code, then 4–14 subscriber digits.
         if (str_starts_with($raw, '+')) {
@@ -58,13 +63,17 @@ class ValidPhone implements ValidationRule
                 $fail('Please enter a valid international phone number (e.g. +92 300 1234567).');
                 return;
             }
-            // PK-specific: +92 must be followed by a 10-digit subscriber number
-            // starting with 3 (mobile) for the most common case.
-            if (str_starts_with($digits, '92') && strlen($digits) === 12 && $digits[2] !== '3') {
-                // Allow non-mobile PK numbers too (landline 21XXXXXXXX etc.) — only
-                // hard-reject when the prefix is obviously bogus (e.g. 920XXXXXXXXX).
-                if ($digits[2] === '0') {
-                    $fail('Please enter a valid Pakistani phone number (mobile starts with 3, e.g. +92 300 1234567).');
+            if ($digits[0] === '0') {
+                $fail('Please enter a valid international phone number (e.g. +92 300 1234567).');
+                return;
+            }
+            // Pakistan: a mobile is +92 and ten digits starting with 3; a
+            // landline is one digit shorter or longer, and never starts with 0.
+            if (str_starts_with($digits, '92')) {
+                $rest = substr($digits, 2);
+                $ok = $rest[0] === '3' ? strlen($rest) === 10 : ($rest[0] !== '0' && strlen($rest) >= 9 && strlen($rest) <= 11);
+                if (!$ok) {
+                    $fail('Please enter a valid Pakistani phone number (e.g. +92 300 1234567).');
                     return;
                 }
             }
@@ -78,7 +87,7 @@ class ValidPhone implements ValidationRule
             $fail('Please enter a valid phone number in international (+92 …) or local (03XX…) format.');
             return;
         }
-        if ($digitCount < 10 || $digitCount > 12) {
+        if ($digits[1] === '0' || $digitCount < 10 || $digitCount > 12 || ($digits[1] === '3' && $digitCount !== 11)) {
             $fail('Please enter a valid local phone number (e.g. 0300-1234567).');
             return;
         }

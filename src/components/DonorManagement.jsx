@@ -10,6 +10,7 @@ import { firstTextError } from '../utils/validation';
 import { ORGANS_LOWER as ORGANS } from '../utils/organs';
 import Pagination, { usePagination } from './Pagination';
 import DocumentViewer from './DocumentViewer';
+import { CheckedInput, CheckedArea } from './CheckedField';
 
 // Friendly labels for document type keys uploaded by the donor wizard
 const DOC_TYPE_LABELS = {
@@ -391,11 +392,11 @@ const DonorManagement = ({ currentUser }) => {
           </div>
           <div style={{ flex: 1, minWidth: '120px' }}>
             <label className="form-label">From Date</label>
-            <input type="date" className="form-input" value={filterDateFrom} onChange={e => setFilterDateFrom(e.target.value)} />
+            <CheckedInput kind="date" label="From" max={filterDateTo || undefined} type="date" className="form-input" value={filterDateFrom} onChange={e => setFilterDateFrom(e.target.value)} />
           </div>
           <div style={{ flex: 1, minWidth: '120px' }}>
             <label className="form-label">To Date</label>
-            <input type="date" className="form-input" value={filterDateTo} onChange={e => setFilterDateTo(e.target.value)} />
+            <CheckedInput kind="date" label="To" min={filterDateFrom || undefined} type="date" className="form-input" value={filterDateTo} onChange={e => setFilterDateTo(e.target.value)} />
           </div>
           {hasFilters && (
             <button className="btn btn-ghost btn-sm" onClick={resetFilters} style={{ alignSelf: 'flex-end' }}>
@@ -703,7 +704,7 @@ const DonorManagement = ({ currentUser }) => {
               {/* Verification Notes */}
               <div style={{ marginBottom: '16px' }}>
                 <label className="form-label">{appealByDonor[selectedDonor.id] ? 'Appeal Review Notes' : 'Verification Notes / Reason'}</label>
-                <textarea className="form-input" style={{ height: '80px', resize: 'vertical', paddingTop: '8px' }}
+                <CheckedArea label="Notes" max={2000} className="form-input" style={{ height: '80px', resize: 'vertical', paddingTop: '8px' }}
                   value={verifyNotes} onChange={e => setVerifyNotes(e.target.value)}
                   placeholder="Add notes about this donor's verification (required for rejection)..." />
               </div>

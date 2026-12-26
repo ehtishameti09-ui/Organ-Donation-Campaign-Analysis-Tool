@@ -173,7 +173,7 @@ export const validateName = (name) => {
     return { ok: false, error: 'Name can only contain letters, spaces, hyphens, apostrophes, and periods.' };
   }
   // Must contain at least two actual letters (ignore the allowed punctuation).
-  if (n.replace(/[\s'.\-]/g, '').length < 2) {
+  if (n.replace(/[\s'.\-]/g, '').length < 2 || mashed(n)) {
     return { ok: false, error: 'Please enter a valid name.' };
   }
   return { ok: true };
@@ -198,6 +198,7 @@ export const capitalizeName = (value) => {
 // `e164` is the canonical form ("+923001234567") suitable for storage.
 import { parsePhoneNumberFromString, isValidPhoneNumber } from 'libphonenumber-js/min';
 import { API_BASE } from '../config';
+import { mashed } from './validation';
 export const validatePhone = (phone, defaultCountry = 'PK') => {
   if (!phone || typeof phone !== 'string') return { ok: false, error: 'Phone number is required.' };
   const raw = phone.trim();
@@ -207,8 +208,10 @@ export const validatePhone = (phone, defaultCountry = 'PK') => {
   if (!/^[+\d\s().\-]+$/.test(raw)) {
     return { ok: false, error: 'Phone number can only contain digits, spaces, +, -, ( and ).' };
   }
+  if (!/^[+0]/.test(raw.replace(/^\(/, ''))) return { ok: false, error: 'Start the number with 0 or with + and the country code.' };
   // E.164 hard cap: 15 digits max (ITU-T standard).
   const digitCount = raw.replace(/\D/g, '').length;
+  if (new Set(raw.replace(/\D/g, '')).size === 1) return { ok: false, error: 'Please enter a real phone number.' };
   if (digitCount < 7)  return { ok: false, error: 'Phone number must have at least 7 digits.' };
   if (digitCount > 15) return { ok: false, error: 'Phone number cannot have more than 15 digits.' };
 

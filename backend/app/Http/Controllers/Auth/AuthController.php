@@ -34,7 +34,7 @@ class AuthController extends Controller
 
         $data = $request->validate([
             'name' => ['required', 'string', 'min:2', 'max:60', new PersonName],
-            'email' => ['required', 'email:rfc,strict', 'max:191', 'regex:/^[A-Za-z0-9._%+\-]+@(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,24}$/', Rule::unique('users', 'email')],
+            'email' => ['required', ...\App\Rules\EmailAddress::rules(), Rule::unique('users', 'email')],
             'password' => ['required', 'confirmed', new StrongPassword],
             'password_confirmation' => ['required'],
             'role' => ['required', Rule::in(['donor', 'recipient', 'hospital'])],
@@ -45,8 +45,8 @@ class AuthController extends Controller
 
             // Hospital fields (required only for hospital role)
             'hospital_name' => ['required_if:role,hospital', 'string', 'min:2', 'max:191', MeaningfulText::label()],
-            'registration_number' => ['required_if:role,hospital', 'string', 'min:5', 'max:50', Rule::unique('hospital_profiles', 'registration_number')],
-            'license_number' => ['required_if:role,hospital', 'string', 'min:5', 'max:50', 'different:registration_number', Rule::unique('hospital_profiles', 'license_number')],
+            'registration_number' => ['required_if:role,hospital', 'string', 'min:5', 'max:50', new \App\Rules\HospitalNumber, Rule::unique('hospital_profiles', 'registration_number')],
+            'license_number' => ['required_if:role,hospital', 'string', 'min:5', 'max:50', new \App\Rules\HospitalNumber, 'different:registration_number', Rule::unique('hospital_profiles', 'license_number')],
             'hospital_address' => ['nullable', 'string', 'max:500', MeaningfulText::freeText()],
             'contact_person' => ['nullable', 'string', 'max:191', new PersonName],
         ]);
@@ -114,8 +114,8 @@ class AuthController extends Controller
             HospitalProfile::create([
                 'user_id' => $user->id,
                 'hospital_name' => $data['hospital_name'],
-                'registration_number' => $data['registration_number'],
-                'license_number' => $data['license_number'],
+                'registration_number' => strtoupper(trim($data['registration_number'])),
+                'license_number' => strtoupper(trim($data['license_number'])),
                 'hospital_address' => $data['hospital_address'] ?? null,
                 'contact_person' => $data['contact_person'] ?? $data['name'],
             ]);

@@ -10,9 +10,10 @@ import {
 } from '../utils/api';
 import { formatOrgan } from '../utils/organs';
 import { toast } from '../utils/toast';
-import { validateText, fieldErrorStyle } from '../utils/validation';
+import { validateText, fieldErrorStyle, today } from '../utils/validation';
 import HelpPanel from './HelpPanel';
 import Pagination, { usePagination } from './Pagination';
+import { CheckedInput } from './CheckedField';
 
 const pct = (v) => v?.rate == null ? '—' : `${v.rate}%`;
 const outcomeSampleLabel = (v) => v?.low_sample
@@ -800,7 +801,7 @@ const OutcomeAnalytics = ({ currentUser }) => {
               </div>
               <div className="form-group">
                 <label className="form-label">Assessment date</label>
-                <input className="form-input" type="date" value={form.assessed_on} onChange={e => setForm(p => ({ ...p, assessed_on: e.target.value }))} />
+                <CheckedInput kind="date" label="Assessment date" min={selected?.transplanted_at ? String(selected.transplanted_at).slice(0, 10) : undefined} max={today()} className="form-input" type="date" value={form.assessed_on} onChange={e => setForm(p => ({ ...p, assessed_on: e.target.value }))} />
               </div>
               {form.patient_status === 'deceased' ? (
                 <div className="form-group">
@@ -884,7 +885,7 @@ const OutcomeAnalytics = ({ currentUser }) => {
                 <div style={{ color: 'var(--text3)', fontSize: '11px', marginBottom: '6px' }}>
                   Times use your local timezone: {browserTimeZone()}
                 </div>
-                <input
+                <CheckedInput kind="date" label="The appointment" max={`${today(2190)}T23:59`}
                   type="datetime-local"
                   className="form-input"
                   min={toLocalDateTimeInput(new Date())}

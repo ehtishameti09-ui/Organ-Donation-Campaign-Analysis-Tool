@@ -92,7 +92,7 @@ class AllocationController extends Controller
     public function createPolicy(Request $request): JsonResponse
     {
         $data = $request->validate([
-            'version'     => 'required|string|max:30|unique:allocation_policies,version',
+            'version'     => ['required', 'string', 'max:30', 'regex:/^[A-Za-z0-9][A-Za-z0-9 ._\-]*$/D', 'unique:allocation_policies,version'],
             'name'        => ['required', 'string', 'max:100', MeaningfulText::label()],
             'description' => ['nullable', 'string', 'max:500', MeaningfulText::freeText()],
             'weights'     => 'required|array',
@@ -102,7 +102,10 @@ class AllocationController extends Controller
             'weights.age'      => 'required|numeric|min:0|max:100',
             'weights.distance' => 'sometimes|numeric|min:0|max:100',
             'activate'    => 'sometimes|boolean',
-        ], ['version.unique' => 'That version label is already used. Choose a new one.']);
+        ], [
+            'version.unique' => 'That version label is already used. Choose a new one.',
+            'version.regex'  => 'A version label can only use letters, numbers, spaces, dots and dashes, for example 2.0-pediatric.',
+        ]);
 
         // Distance defaults to 0 if not provided (backward compat with old policies)
         $data['weights']['distance'] = $data['weights']['distance'] ?? 0;

@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { updateUserViaAPI } from '../utils/api';
-import { capitalizeName, validateName } from '../utils/auth';
+import { capitalizeName, validateName, validatePhone } from '../utils/auth';
 import { toast } from '../utils/toast';
-import { firstTextError } from '../utils/validation';
+import { firstTextError, hospitalNumberProblem } from '../utils/validation';
+import { CheckedInput, CheckedArea } from './CheckedField';
 
 /**
  * Post-Google-signup hospital registration form.
@@ -39,6 +40,13 @@ const HospitalRegistrationForm = ({ user, onComplete }) => {
       [data.city, 'City', { mode: 'label', max: 80 }],
     ]);
     if (textError) { toast(textError, 'error'); return; }
+    const phone = validatePhone(data.phone);
+    if (!phone.ok) { toast(phone.error, 'error'); return; }
+    for (const [value, label] of [[data.registrationNumber, 'Registration number'], [data.licenseNumber, 'License number']]) {
+      const problem = hospitalNumberProblem(value);
+      if (problem) { toast(`${label}: ${problem}`, 'error'); return; }
+    }
+    if (data.registrationNumber === data.licenseNumber) { toast('The registration number and license number cannot be the same.', 'error'); return; }
 
     setSubmitting(true);
     try {
@@ -82,34 +90,34 @@ const HospitalRegistrationForm = ({ user, onComplete }) => {
 
         <div className="form-group">
           <label className="form-label">Hospital Name *</label>
-          <input className="form-input" value={data.hospitalName} onChange={update('hospitalName')} placeholder="e.g. Aga Khan University Hospital" />
+          <CheckedInput kind="label" label="Hospital name" max={191} className="form-input" value={data.hospitalName} onChange={update('hospitalName')} placeholder="e.g. Aga Khan University Hospital" />
         </div>
 
         <div className="grid2" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
           <div className="form-group">
             <label className="form-label">Registration # (PMDC) *</label>
-            <input className="form-input" value={data.registrationNumber} onChange={update('registrationNumber')} placeholder="e.g. PMDC-AKU-1985-001" />
+            <CheckedInput kind="hospitalNumber" className="form-input" value={data.registrationNumber} onChange={update('registrationNumber')} placeholder="e.g. PMDC-AKU-1985-001" />
           </div>
           <div className="form-group">
             <label className="form-label">License # *</label>
-            <input className="form-input" value={data.licenseNumber} onChange={update('licenseNumber')} placeholder="e.g. SHC-AKU-1985-LIC" />
+            <CheckedInput kind="hospitalNumber" className="form-input" value={data.licenseNumber} onChange={update('licenseNumber')} placeholder="e.g. SHC-AKU-1985-LIC" />
           </div>
         </div>
 
         <div className="grid2" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
           <div className="form-group">
             <label className="form-label">Contact Person *</label>
-            <input className="form-input" value={data.contactPerson} onChange={e => setData(d => ({ ...d, contactPerson: capitalizeName(e.target.value) }))} placeholder="e.g. Dr. Sara Iqbal" />
+            <CheckedInput kind="name" label="Contact person" maxLength={60} className="form-input" value={data.contactPerson} onChange={e => setData(d => ({ ...d, contactPerson: capitalizeName(e.target.value) }))} placeholder="e.g. Dr. Sara Iqbal" />
           </div>
           <div className="form-group">
             <label className="form-label">Phone *</label>
-            <input className="form-input" value={data.phone} onChange={update('phone')} placeholder="e.g. +92-300-1234567" />
+            <CheckedInput kind="phone" className="form-input" value={data.phone} onChange={update('phone')} placeholder="e.g. +92-300-1234567" />
           </div>
         </div>
 
         <div className="form-group">
           <label className="form-label">Hospital Address *</label>
-          <textarea className="form-input" rows="3" value={data.hospitalAddress} onChange={update('hospitalAddress')} placeholder="Complete physical address" />
+          <CheckedArea label="Hospital address" max={500} className="form-input" rows="3" value={data.hospitalAddress} onChange={update('hospitalAddress')} placeholder="Complete physical address" />
         </div>
 
         <div className="form-group">

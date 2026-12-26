@@ -121,7 +121,7 @@ class PasswordResetController extends Controller
     {
         $request->validate([
             'email' => ['required', 'email'],
-            'code'  => ['required', 'string'],
+            'code'  => ['required', 'digits:6'],
         ]);
 
         if ($error = $this->checkCode($request->email, $request->code)) return $error;

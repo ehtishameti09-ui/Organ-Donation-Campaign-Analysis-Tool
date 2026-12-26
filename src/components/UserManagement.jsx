@@ -5,7 +5,8 @@ import Pagination, { usePagination } from './Pagination';
 import DocumentViewer from './DocumentViewer';
 import { useEmailField, EmailFieldError } from './EmailField';
 import { toast } from '../utils/toast';
-import { firstTextError } from '../utils/validation';
+import { firstTextError, passwordProblem } from '../utils/validation';
+import { CheckedInput, CheckedArea } from './CheckedField';
 
 const UserManagement = ({ currentUser }) => {
   const [users, setUsers] = useState([]);
@@ -324,10 +325,8 @@ const UserManagement = ({ currentUser }) => {
     const emailCheck = validateEmail(email);
     if (!emailCheck.ok) { toast(emailCheck.error, 'error'); return; }
 
-    if (!password || password.length < 8) { toast('Password must be at least 8 characters.', 'error'); return; }
-    if (!/[A-Z]/.test(password)) { toast('Password must contain at least one uppercase letter.', 'error'); return; }
-    if (!/[a-z]/.test(password)) { toast('Password must contain at least one lowercase letter.', 'error'); return; }
-    if (!/[0-9]/.test(password)) { toast('Password must contain at least one number.', 'error'); return; }
+    const weak = passwordProblem(password);
+    if (weak) { toast(weak, 'error'); return; }
 
     try {
       // Hospital-linked admins must come through the admin-request approval flow.
@@ -1027,7 +1026,7 @@ const UserManagement = ({ currentUser }) => {
             <div className="modal-body">
               <div className="form-group">
                 <label className="form-label">Full Name</label>
-                <input
+                <CheckedInput kind="name" label="Full name" maxLength={60}
                   className="form-input"
                   value={newAdmin.name}
                   onChange={(e) => setNewAdmin({ ...newAdmin, name: capitalizeName(e.target.value) })}
@@ -1048,13 +1047,13 @@ const UserManagement = ({ currentUser }) => {
               </div>
               <div className="form-group">
                 <label className="form-label">Password</label>
-                <input
+                <CheckedInput kind="password"
                   className="form-input"
                   type="password"
                   autoComplete="new-password"
                   value={newAdmin.password}
                   onChange={(e) => setNewAdmin({ ...newAdmin, password: e.target.value })}
-                  placeholder="Min. 8 characters"
+                  placeholder="12+ characters: Aa, 1, #"
                 />
               </div>
               <div style={{
@@ -1277,7 +1276,7 @@ const UserManagement = ({ currentUser }) => {
                 <>
                   <div className="form-group">
                     <label className="form-label">Additional Notes (optional)</label>
-                    <textarea
+                    <CheckedArea label="This" max={1000}
                       className="form-input"
                       value={modalMessage}
                       onChange={(e) => setModalMessage(e.target.value)}
@@ -1301,7 +1300,7 @@ const UserManagement = ({ currentUser }) => {
                 <>
                   <div className="form-group">
                     <label className="form-label">Rejection Reason *</label>
-                    <textarea
+                    <CheckedArea label="This" max={1000}
                       className="form-input"
                       value={modalMessage}
                       onChange={(e) => setModalMessage(e.target.value)}
@@ -1326,7 +1325,7 @@ const UserManagement = ({ currentUser }) => {
                 <>
                   <div className="form-group">
                     <label className="form-label">Request Details *</label>
-                    <textarea
+                    <CheckedArea label="This" max={1000}
                       className="form-input"
                       value={modalMessage}
                       onChange={(e) => setModalMessage(e.target.value)}
@@ -1446,7 +1445,7 @@ const UserManagement = ({ currentUser }) => {
 
               <div className="form-group">
                 <label className="form-label">Detailed Explanation *</label>
-                <textarea
+                <CheckedArea label="Explanation" min={10} max={2000}
                   className="form-input"
                   value={banModalData.detailedReason}
                   onChange={(e) => setBanModalData({ ...banModalData, detailedReason: e.target.value })}
@@ -1627,7 +1626,7 @@ const UserManagement = ({ currentUser }) => {
               {/* Review Notes */}
               <div className="form-group">
                 <label className="form-label">Review Notes & Justification *</label>
-                <textarea
+                <CheckedArea label="Review notes" max={2000}
                   className="form-input"
                   value={appealReviewData.notes}
                   onChange={(e) => setAppealReviewData({ ...appealReviewData, notes: e.target.value })}
@@ -1736,7 +1735,7 @@ const UserManagement = ({ currentUser }) => {
                 <label className="form-label" style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px' }}>
                   <span>📝</span> Detailed Reason for Action *
                 </label>
-                <textarea
+                <CheckedArea label="Reason" min={10} max={2000}
                   className="form-input"
                   value={categoryModalData.reason}
                   onChange={(e) => setCategoryModalData(prev => ({ ...prev, reason: e.target.value }))}
