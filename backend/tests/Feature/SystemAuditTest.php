@@ -318,6 +318,38 @@ class SystemAuditTest extends TestCase
         $this->assertSame(2, (int) $d->selected_rank);
     }
 
+    public function test_only_the_super_admin_sets_the_policy_every_hospital_ranks_with(): void
+    {
+        $this->policy();
+        $h = $this->hospital();
+        $admin = $this->user('admin', ['linked_hospital_id' => $h->id]);
+        $new = ['version' => 'T2', 'name' => 'Waiting time first', 'activate' => true,
+            'weights' => ['urgency' => 0, 'waiting' => 100, 'survival' => 0, 'age' => 0, 'distance' => 0]];
+        $old = AllocationPolicy::where('is_active', true)->first();
+
+        foreach ([$h, $admin] as $u) {
+            $this->actingAs($u, 'sanctum')->postJson('/api/allocation/policies', $new)->assertStatus(403);
+            $this->actingAs($u, 'sanctum')->patchJson("/api/allocation/policies/{$old->id}/activate")->assertStatus(403);
+            $this->actingAs($u, 'sanctum')->getJson('/api/allocation/policies')->assertOk();
+        }
+
+        [$donor, $r] = [$this->donor($h), $this->recipient($h)];
+        $run = $this->actingAs($h, 'sanctum')->postJson('/api/allocation/run', ['donor_user_id' => $donor->id, 'organ' => 'kidney'])->json('run_id');
+
+        $super = $this->user('super_admin');
+        $this->actingAs($super, 'sanctum')->postJson('/api/allocation/policies', $new)->assertStatus(201);
+        $this->actingAs($super, 'sanctum')->postJson('/api/allocation/policies', $new)->assertStatus(422);
+        $this->assertSame(['T2'], AllocationPolicy::where('is_active', true)->pluck('version')->all());
+        $this->actingAs($super, 'sanctum')->getJson('/api/allocation/policies')->assertOk();
+        $this->actingAs($super, 'sanctum')->postJson('/api/allocation/run', ['donor_user_id' => $donor->id, 'organ' => 'kidney'])->assertStatus(403);
+
+        // A ranking made under the old policy is not used, and naming the old one does not bring it back.
+        $this->decide($h, $donor, $r, ['allocation_run_id' => $run])->assertStatus(422);
+        $again = $this->actingAs($h, 'sanctum')->postJson('/api/allocation/run', ['donor_user_id' => $donor->id, 'organ' => 'kidney', 'policy_id' => $old->id])->assertOk();
+        $this->assertSame('T2', $again->json('policy.version'));
+        $this->decide($h, $donor, $r, ['allocation_run_id' => $again->json('run_id')])->assertStatus(201);
+    }
+
     public function test_an_organ_and_a_patient_are_each_matched_once(): void
     {
         $this->policy();

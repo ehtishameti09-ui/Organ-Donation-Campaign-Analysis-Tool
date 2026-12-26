@@ -77,7 +77,7 @@ Open **[odcat.vercel.app](https://odcat.vercel.app)**, click **Sign in**, and us
 
 | Role | Email | Password | What to look at |
 | --- | --- | --- | --- |
-| Super Admin | `admin@odcat.com` | `Admin@123` | Hospital registrations, network dashboard, governance alerts |
+| Super Admin | `admin@odcat.com` | `Admin@123` | Hospital registrations, allocation policy, network dashboard, governance alerts |
 | Hospital | `cmh@odcat.com` | `Hospital@123` | Allocation engine, fairness lab, approval board, organs, surgery, outcomes |
 | Hospital Admin | `dr.ali@odcat.com` | `Admin@123` | CMH's patients, staff and employees |
 | Doctor | `drsanamalik.h3.0@odcat.test` | `Staff@123` | Case reviews and clinical sign-off |
@@ -96,7 +96,7 @@ The public portal needs no account.
 | **Accounts & roles** | Eight roles (super admin, admin, hospital, doctor, data entry, auditor, donor, recipient), each with its own dashboard and permissions. Email verification, two-factor sign-in by email code, password reset by code, optional Google sign-in, and a 30-day window to restore a deleted account |
 | **Hospital onboarding** | Hospitals register with their licence documents; the super admin reviews and approves them. Hospital admins are added through an admin-request flow |
 | **Donor & recipient registration** | A step-by-step wizard with clinical details, document upload and a consent declaration. The chosen hospital verifies the case, can ask for more information, and approves or rejects it |
-| **Allocation engine** | Matches donors to recipients under a **versioned policy** with weights for urgency, waiting time, expected survival, age and distance. Every score is broken down so you can see *why* a patient ranked first. Auto-match, manual runs, policy versions, simulations and a full run history. Overrides need a written reason |
+| **Allocation engine** | Matches donors to recipients under a **versioned policy** with weights for urgency, waiting time, expected survival, age and distance. Every score is broken down so you can see *why* a patient ranked first. Only the super admin can change the policy, because every hospital ranks with it. Auto-match, manual runs, policy versions, simulations and a full run history. Overrides need a written reason |
 | **Matching & governance** | ABO blood-group compatibility matrix, hospital locations and distances (Haversine), and an override log with trends by organ and by user |
 | **Fairness lab** | Compares each run's top candidates with the whole pool by age, gender and urgency, and flags runs whose gap is above a threshold. Sensitivity analysis against simulations, and a printable report |
 | **Hospital approval board** | Checklist-gated, sequential sign-off between allocation and transplant: verification → offer → doctor review → final sign-off, with timers and per-hospital performance |

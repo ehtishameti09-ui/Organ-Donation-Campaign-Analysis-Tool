@@ -1,8 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
   getAllocationPoliciesViaAPI,
-  createAllocationPolicyViaAPI,
-  activateAllocationPolicyViaAPI,
   getEligibleDonorsViaAPI,
   runAllocationViaAPI,
   simulateAllocationViaAPI,
@@ -16,6 +14,7 @@ import { toast } from '../utils/toast';
 import { firstTextError } from '../utils/validation';
 import { ORGAN_GROUPS, formatOrgan } from '../utils/organs';
 import HelpPanel from './HelpPanel';
+import { PolicyVersions, SCORE_COLORS } from './AllocationPolicies';
 import Pagination, { usePagination } from './Pagination';
 import { AvailabilityFlags } from './PatientUpdates';
 
@@ -46,15 +45,6 @@ const candidateDiagnosis = (r) => {
   if (!r) return '—';
   if (r.diagnosis) return r.diagnosis;
   return r.identity_withheld ? 'Withheld — other hospital' : '—';
-};
-
-
-const SCORE_COLORS = {
-  urgency:  '#d63e3e',
-  waiting:  '#e8900a',
-  survival: '#0eb07a',
-  age:      '#7c5cbf',
-  distance: '#1a5c9e',
 };
 
 
@@ -180,8 +170,8 @@ const AllocationEngine = ({ currentUser }) => {
       </div>
 
       {tab === 'auto'     && <AutoMatchTab onAction={refreshAll} />}
-      {tab === 'run'      && <RunTab donors={donors} policies={policies} onRunComplete={refreshAll} />}
-      {tab === 'policies' && <PoliciesTab policies={policies} onChange={refreshAll} />}
+      {tab === 'run'      && <RunTab donors={donors} onRunComplete={refreshAll} />}
+      {tab === 'policies' && <PolicyVersions policies={policies} />}
       {tab === 'simulate' && <SimulationTab runs={runs} />}
       {tab === 'history'  && <HistoryTab runs={runs} />}
     </div>
@@ -191,10 +181,9 @@ const AllocationEngine = ({ currentUser }) => {
 // ============================================================
 // RUN TAB
 // ============================================================
-const RunTab = ({ donors, policies, onRunComplete }) => {
+const RunTab = ({ donors, onRunComplete }) => {
   const [selectedDonor, setSelectedDonor] = useState('');
   const [selectedOrgan, setSelectedOrgan] = useState('');
-  const [selectedPolicy, setSelectedPolicy] = useState('');
   const [results, setResults] = useState(null);
   const [running, setRunning] = useState(false);
   const [decideTarget, setDecideTarget] = useState(null);
@@ -211,9 +200,7 @@ const RunTab = ({ donors, policies, onRunComplete }) => {
     }
     setRunning(true);
     try {
-      const payload = { donor_user_id: parseInt(selectedDonor), organ: selectedOrgan };
-      if (selectedPolicy) payload.policy_id = parseInt(selectedPolicy);
-      const res = await runAllocationViaAPI(payload);
+      const res = await runAllocationViaAPI({ donor_user_id: parseInt(selectedDonor), organ: selectedOrgan });
       setResults(res);
       toast(`Allocation completed: ${res.data.length} candidates ranked`, 'success');
       onRunComplete();
@@ -227,12 +214,11 @@ const RunTab = ({ donors, policies, onRunComplete }) => {
   return (
     <div>
       <HelpPanel title="How Manual Run works">
-        <p><strong>What it does:</strong> Run the allocation engine on demand for a specific donor + organ. Useful for ad-hoc checks, testing a non-active policy, or reviewing edge cases.</p>
+        <p><strong>What it does:</strong> Run the allocation engine on demand for a specific donor + organ. Useful for ad-hoc checks or reviewing edge cases. It always uses the active policy; to try other weights, use the <strong>🔬 Simulation</strong> tab.</p>
         <p style={{ marginTop: '8px' }}><strong>How to use:</strong></p>
         <ol style={{ marginTop: '4px', paddingLeft: '20px' }}>
           <li>Pick a donor from the dropdown — only your hospital's approved donors appear.</li>
           <li>Pick an organ. If the donor has pledged specific organs, the list narrows to those.</li>
-          <li>Optionally pick a non-active policy to test what its weights would produce.</li>
           <li>Click <strong>Run</strong>. The engine ranks every compatible recipient and stores the run in history.</li>
         </ol>
         <p style={{ marginTop: '8px' }}><strong>What you'll see:</strong> A ranked candidate table with each recipient's score breakdown bar (urgency / waiting / survival / age contributions) and final score. You can <em>Confirm</em> rank #1, <em>Override</em> to a lower-ranked recipient (≥ 20-char reason required), or <em>Export CSV</em> for offline review.</p>
@@ -243,7 +229,7 @@ const RunTab = ({ donors, policies, onRunComplete }) => {
           <div className="card-title">Run Allocation</div>
           <div className="card-sub">Select donor + organ → engine applies active policy weights</div>
         </div>
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr auto', gap: '12px', alignItems: 'start' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr auto', gap: '12px', alignItems: 'start' }}>
           <div>
             <label className="form-label">Donor</label>
             <select className="form-input" value={selectedDonor} onChange={e => { setSelectedDonor(e.target.value); setSelectedOrgan(''); }}>
@@ -281,16 +267,6 @@ const RunTab = ({ donors, policies, onRunComplete }) => {
                 ? `Donor pledged: ${pledgedOrgans.map(formatOrgan).join(', ')}. Other organs allowed for testing.`
                 : 'Per Pakistan THOTA Act 2010 — all donatable organs & tissues'}
             </div>
-          </div>
-          <div>
-            <label className="form-label">Policy (optional)</label>
-            <select className="form-input" value={selectedPolicy} onChange={e => setSelectedPolicy(e.target.value)}>
-              <option value="">Use Active Policy</option>
-              {policies.map(p => (
-                <option key={p.id} value={p.id}>{p.version} — {p.name}</option>
-              ))}
-            </select>
-            <div style={{ marginTop: '4px', minHeight: '15px' }} />
           </div>
           <div>
             <div className="form-label" style={{ visibility: 'hidden' }}>x</div>
@@ -489,178 +465,6 @@ const DecisionModal = ({ target, runId, overrideReason, setOverrideReason, submi
             {submitting ? 'Recording…' : (isOverride ? 'Override & Record' : 'Confirm Decision')}
           </button>
         </footer>
-      </div>
-    </div>
-  );
-};
-
-// ============================================================
-// POLICIES TAB
-// ============================================================
-const PoliciesTab = ({ policies, onChange }) => {
-  const [showCreate, setShowCreate] = useState(false);
-  const [newPolicy, setNewPolicy] = useState({
-    version: '', name: '', description: '',
-    weights: { urgency: 35, waiting: 20, survival: 20, age: 10, distance: 15 },
-    activate: false,
-  });
-
-  const weightSum = Object.values(newPolicy.weights).reduce((a, b) => a + Number(b), 0);
-
-  const handleCreate = async () => {
-    if (!newPolicy.version || !newPolicy.name) {
-      toast('Version and name required', 'warning');
-      return;
-    }
-    const policyError = firstTextError([
-      [newPolicy.name, 'Policy name', { mode: 'label', required: true, max: 100 }],
-      [newPolicy.description, 'Description', { max: 500 }],
-    ]);
-    if (policyError) { toast(policyError, 'error'); return; }
-    if (Math.abs(weightSum - 100) > 0.01) {
-      toast(`Weights must sum to 100 (got ${weightSum})`, 'error');
-      return;
-    }
-    try {
-      await createAllocationPolicyViaAPI({
-        ...newPolicy,
-        weights: {
-          urgency: Number(newPolicy.weights.urgency),
-          waiting: Number(newPolicy.weights.waiting),
-          survival: Number(newPolicy.weights.survival),
-          age: Number(newPolicy.weights.age),
-        },
-      });
-      toast('Policy created', 'success');
-      setShowCreate(false);
-      setNewPolicy({ version: '', name: '', description: '', weights: { urgency: 35, waiting: 20, survival: 20, age: 10, distance: 15 }, activate: false });
-      onChange();
-    } catch (e) {
-      toast(e.message, 'error');
-    }
-  };
-
-  const handleActivate = async (id) => {
-    try {
-      await activateAllocationPolicyViaAPI(id);
-      toast('Policy activated', 'success');
-      onChange();
-    } catch (e) {
-      toast(e.message, 'error');
-    }
-  };
-
-  return (
-    <div>
-      <HelpPanel title="How Policy Versions work">
-        <p><strong>What a policy is:</strong> A 4-number recipe that tells the engine how to score recipients. The four numbers (weights) must add up to 100:</p>
-        <ul style={{ marginTop: '4px', paddingLeft: '20px' }}>
-          <li><strong>Urgency</strong> — clinical severity (urgency_score 0–10)</li>
-          <li><strong>Waiting</strong> — days on the waitlist (capped at 365 for full points)</li>
-          <li><strong>Survival</strong> — predicted post-transplant survival estimate</li>
-          <li><strong>Age</strong> — favours younger productive-life recipients (peaks 18–40)</li>
-        </ul>
-        <p style={{ marginTop: '8px' }}><strong>Why versioning matters:</strong> Once a policy is created, it is <em>immutable</em>. Every run permanently snapshots which policy + weights were used. This makes research reproducible and creates a complete audit trail.</p>
-        <p style={{ marginTop: '8px' }}><strong>Active policy:</strong> Only one policy is active at a time — the engine uses it as the default for Auto-Match and Manual Run. Click <strong>Activate</strong> on any policy to switch.</p>
-        <p style={{ marginTop: '8px' }}><strong>Creating a new version:</strong> Click <em>+ New Policy</em>, set a version label (e.g. <code>2.0-pediatric</code>), name, weights summing to 100, and optionally activate immediately.</p>
-        <p style={{ marginTop: '8px', color: 'var(--text3)', fontSize: '12px' }}>Tip: To safely experiment with weight changes, use the <strong>🔬 Simulation</strong> tab against past runs before making a policy active.</p>
-      </HelpPanel>
-
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
-        <div>
-          <h3 style={{ margin: 0 }}>Policy Versions</h3>
-          <div style={{ fontSize: '12px', color: 'var(--text2)' }}>
-            Each policy is an immutable weight configuration — runs reference these for reproducibility.
-          </div>
-        </div>
-        <button className="btn btn-primary btn-sm" onClick={() => setShowCreate(!showCreate)}>
-          {showCreate ? '✕ Cancel' : '+ New Policy'}
-        </button>
-      </div>
-
-      {showCreate && (
-        <div className="card" style={{ marginBottom: '16px', borderLeft: '3px solid var(--primary)' }}>
-          <div className="card-header"><div className="card-title">New Policy Version</div></div>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginBottom: '12px' }}>
-            <div>
-              <label className="form-label">Version *</label>
-              <input className="form-input" placeholder="e.g. 2.0-pediatric"
-                value={newPolicy.version} onChange={e => setNewPolicy({ ...newPolicy, version: e.target.value })} />
-            </div>
-            <div>
-              <label className="form-label">Name *</label>
-              <input className="form-input" placeholder="e.g. Pediatric Priority Policy"
-                value={newPolicy.name} onChange={e => setNewPolicy({ ...newPolicy, name: e.target.value })} />
-            </div>
-          </div>
-          <div style={{ marginBottom: '12px' }}>
-            <label className="form-label">Description</label>
-            <textarea className="form-input" rows="2"
-              value={newPolicy.description} onChange={e => setNewPolicy({ ...newPolicy, description: e.target.value })} />
-          </div>
-          <label className="form-label">Weights (must total 100)</label>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '10px', marginBottom: '8px' }}>
-            {['urgency', 'waiting', 'survival', 'age', 'distance'].map(k => (
-              <div key={k}>
-                <div style={{ fontSize: '11px', color: 'var(--text2)', textTransform: 'capitalize', marginBottom: '4px' }}>{k}</div>
-                <input type="number" min="0" max="100" className="form-input"
-                  value={newPolicy.weights[k]}
-                  onChange={e => setNewPolicy({ ...newPolicy, weights: { ...newPolicy.weights, [k]: e.target.value } })} />
-              </div>
-            ))}
-          </div>
-          <div style={{
-            fontSize: '12px', padding: '6px 10px', borderRadius: '4px',
-            background: Math.abs(weightSum - 100) < 0.01 ? '#e6f7ed' : '#fff3e0',
-            color: Math.abs(weightSum - 100) < 0.01 ? '#0a8043' : '#a65a00',
-            marginBottom: '12px',
-          }}>
-            Sum: {weightSum} {Math.abs(weightSum - 100) < 0.01 ? '✓' : `(must be 100, off by ${100 - weightSum})`}
-          </div>
-          <label style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '12px' }}>
-            <input type="checkbox" checked={newPolicy.activate}
-              onChange={e => setNewPolicy({ ...newPolicy, activate: e.target.checked })} />
-            <span style={{ fontSize: '13px' }}>Activate immediately (deactivates current active policy)</span>
-          </label>
-          <button className="btn btn-primary" onClick={handleCreate}>Create Policy</button>
-        </div>
-      )}
-
-      <div style={{ display: 'grid', gap: '10px' }}>
-        {policies.map(p => (
-          <div key={p.id} className="card" style={{
-            borderLeft: p.is_active ? '4px solid #0eb07a' : '4px solid transparent',
-          }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '12px' }}>
-              <div style={{ flex: 1 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '4px' }}>
-                  <strong>{p.version}</strong>
-                  <span style={{ fontSize: '14px' }}>{p.name}</span>
-                  {p.is_active && <span className="badge badge-green">ACTIVE</span>}
-                </div>
-                {p.description && (
-                  <div style={{ fontSize: '12px', color: 'var(--text2)', marginBottom: '8px' }}>{p.description}</div>
-                )}
-                <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
-                  {Object.entries(p.weights).map(([k, v]) => (
-                    <span key={k} style={{
-                      fontSize: '11px', padding: '3px 8px',
-                      background: SCORE_COLORS[k] + '22',
-                      color: SCORE_COLORS[k], borderRadius: '4px', fontWeight: '600',
-                    }}>
-                      {k}: {v}
-                    </span>
-                  ))}
-                </div>
-              </div>
-              {!p.is_active && (
-                <button className="btn btn-sm btn-outline" onClick={() => handleActivate(p.id)}>
-                  Activate
-                </button>
-              )}
-            </div>
-          </div>
-        ))}
       </div>
     </div>
   );

@@ -17,6 +17,7 @@ const DoctorDashboard    = lazy(() => import('./components/DoctorDashboard'));
 const DataEntryDashboard = lazy(() => import('./components/DataEntryDashboard'));
 const AuditorDashboard   = lazy(() => import('./components/AuditorDashboard'));
 const AllocationEngine   = lazy(() => import('./components/AllocationEngine'));
+const AllocationPolicies = lazy(() => import('./components/AllocationPolicies'));
 const MatchingGovernance = lazy(() => import('./components/MatchingGovernance'));
 const FairnessLab        = lazy(() => import('./components/FairnessLab'));
 const ApprovalBoard      = lazy(() => import('./components/ApprovalBoard'));
@@ -466,6 +467,7 @@ function App() {
       items.push({ id: 'users', label: 'Hospital Registrations', icon: 'users' });
       // The super admin decides on requests; each hospital manages its own admins.
       items.push({ id: 'admin-requests', label: 'Admin Requests', icon: 'inbox' });
+      items.push({ id: 'policies', label: 'Allocation Policy', icon: 'scale' });
       // Read-only oversight across every hospital's board (Module 7.4 comparison).
       items.push({ id: 'approvals', label: 'Approval Board', icon: 'checkCircle' });
       items.push({ id: 'organs', label: 'Organ Lifecycle', icon: 'snowflake' });
@@ -562,6 +564,7 @@ function App() {
       case 'data-entry':        return currentUser.role === 'data_entry';
       case 'audit':             return currentUser.role === 'auditor';
       case 'admin-requests':    return currentUser.role === 'super_admin' || (currentUser.role === 'hospital' && currentUser.status === 'approved');
+      case 'policies':          return currentUser.role === 'super_admin';
       case 'allocation':
       case 'matching':
       case 'fairness':          return (currentUser.role === 'hospital' && currentUser.status === 'approved') ||
@@ -615,6 +618,7 @@ function App() {
       { id: 'audit',           el: <AuditorDashboard currentUser={currentUser} /> },
       { id: 'admin-requests',  el: <AdminRequests currentUser={currentUser} /> },
       { id: 'allocation',      el: <AllocationEngine currentUser={currentUser} /> },
+      { id: 'policies',        el: <AllocationPolicies /> },
       { id: 'matching',        el: <MatchingGovernance currentUser={currentUser} /> },
       { id: 'fairness',        el: <FairnessLab currentUser={currentUser} /> },
       { id: 'approvals',       el: <ApprovalBoard currentUser={currentUser} /> },
@@ -708,6 +712,7 @@ function App() {
       'data-entry': { title: 'Data Entry', sub: 'Add and edit donor & recipient records' },
       audit: { title: 'Audit Dashboard', sub: 'Read-only system overview and audit logs' },
       allocation: { title: 'Allocation Engine', sub: 'Explainable, version-controlled organ allocation with simulation' },
+      policies:   { title: 'Allocation Policy', sub: 'The weights every hospital ranks patients with' },
       matching:   { title: 'Matching & Governance', sub: 'Compatibility rules, hospital distances, override accountability' },
       fairness:   { title: 'Fairness Lab', sub: 'Auto-running fairness analysis, sensitivity reports, bias detection' },
       surgery:    { title: 'Surgery Scheduling & Resources', sub: 'Conflict-free theatre, surgeon and ICU booking with utilization analytics' },

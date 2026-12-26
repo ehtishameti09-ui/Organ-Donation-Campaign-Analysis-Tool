@@ -77,7 +77,7 @@ class AllocationController extends Controller
     /** GET /api/allocation/policies */
     public function listPolicies(Request $request): JsonResponse
     {
-        $this->hospitalScope($request);
+        if ($request->user()->role !== 'super_admin') $this->hospitalScope($request);
         $policies = AllocationPolicy::with('creator:id,name,email')
             ->orderByDesc('is_active')
             ->orderByDesc('created_at')
@@ -89,9 +89,8 @@ class AllocationController extends Controller
     /** POST /api/allocation/policies — create new version */
     public function createPolicy(Request $request): JsonResponse
     {
-        $this->hospitalScope($request);
         $data = $request->validate([
-            'version'     => 'required|string|max:30',
+            'version'     => 'required|string|max:30|unique:allocation_policies,version',
             'name'        => ['required', 'string', 'max:100', MeaningfulText::label()],
             'description' => ['nullable', 'string', 'max:500', MeaningfulText::freeText()],
             'weights'     => 'required|array',
@@ -101,7 +100,7 @@ class AllocationController extends Controller
             'weights.age'      => 'required|numeric|min:0|max:100',
             'weights.distance' => 'sometimes|numeric|min:0|max:100',
             'activate'    => 'sometimes|boolean',
-        ]);
+        ], ['version.unique' => 'That version label is already used. Choose a new one.']);
 
         // Distance defaults to 0 if not provided (backward compat with old policies)
         $data['weights']['distance'] = $data['weights']['distance'] ?? 0;
@@ -136,7 +135,6 @@ class AllocationController extends Controller
     /** PATCH /api/allocation/policies/{id}/activate */
     public function activatePolicy(Request $request, int $id): JsonResponse
     {
-        $this->hospitalScope($request);
         $policy = DB::transaction(function () use ($id) {
             $policy = AllocationPolicy::findOrFail($id);
             AllocationPolicy::where('is_active', true)->update(['is_active' => false]);
@@ -156,7 +154,7 @@ class AllocationController extends Controller
     {
         ActivityLogger::logActivity('allocation_policy', 'Allocation policy '.$what,
             "{$request->user()->name}: {$policy->name} (version {$policy->version})",
-            ['actor_id' => $request->user()->id, 'scope_hospital_id' => $this->hospitalScope($request)]);
+            ['actor_id' => $request->user()->id]);
         ActivityLogger::logAction($request->user()->id, 'allocation_policy', 'Allocation policy '.$what,
             ['policy_id' => $policy->id, 'weights' => $policy->weights]);
     }
@@ -169,7 +167,6 @@ class AllocationController extends Controller
         $data = $request->validate([
             'donor_user_id' => 'required|integer|exists:users,id',
             'organ'         => 'required|string|max:30',
-            'policy_id'     => 'sometimes|integer|exists:allocation_policies,id',
         ]);
 
         $data['organ'] = strtolower(trim($data['organ']));
@@ -181,9 +178,9 @@ class AllocationController extends Controller
             return response()->json(['message' => $problem], 422);
         }
 
-        $policy = isset($data['policy_id'])
-            ? AllocationPolicy::findOrFail($data['policy_id'])
-            : AllocationPolicy::where('is_active', true)->firstOrFail();
+        // Always the active policy. Other weights can be tried in a simulation,
+        // which cannot be used to allocate.
+        $policy = AllocationPolicy::where('is_active', true)->firstOrFail();
 
         $this->allocator->setCompatibilityMatrix(BloodCompatibility::asMatrix());
 
@@ -407,6 +404,9 @@ class AllocationController extends Controller
                 $run = AllocationRun::findOrFail($data['allocation_run_id']);
                 if ($run->mode !== 'live') {
                     abort(422, 'A simulation cannot be used to allocate an organ. Use the original run.');
+                }
+                if (!$isRejected && !AllocationPolicy::whereKey($run->policy_id)->where('is_active', true)->exists()) {
+                    abort(422, 'The allocation policy has changed since this ranking was made. Please run it again.');
                 }
             } elseif (empty($data['donor_user_id']) || empty($data['organ'])) {
                 abort(422, 'Either allocation_run_id, or donor_user_id + organ, must be provided.');

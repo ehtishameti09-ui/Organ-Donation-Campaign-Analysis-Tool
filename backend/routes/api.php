@@ -254,15 +254,21 @@ Route::middleware(['auth:sanctum', 'verified.email', 'not.banned', 'audit'])->gr
 
     });
 
+    // The active policy ranks patients for every hospital, so no hospital sets it:
+    // the super admin does, and has no patients of its own to favour.
+    Route::middleware('role:super_admin')->group(function () {
+        Route::post('/allocation/policies',                 [AllocationController::class, 'createPolicy']);
+        Route::patch('/allocation/policies/{id}/activate',  [AllocationController::class, 'activatePolicy']);
+    });
+    Route::get('/allocation/policies', [AllocationController::class, 'listPolicies'])
+        ->middleware(['role:super_admin|hospital|admin', 'hospital.approved']);
+
     // Module 4 — Explainable Allocation Engine
     // Restricted to hospitals + hospital-linked admins (not super_admin or unlinked admins) to prevent bias.
     Route::middleware(['role:hospital|admin', 'hospital.approved'])->group(function () {
         // Employee management — hospital + linked admin can directly create employees for their hospital
         Route::post('/users/create-employee', [UserController::class, 'createEmployee'])->name('users.create-employee');
 
-        Route::get('/allocation/policies',                  [AllocationController::class, 'listPolicies']);
-        Route::post('/allocation/policies',                 [AllocationController::class, 'createPolicy']);
-        Route::patch('/allocation/policies/{id}/activate',  [AllocationController::class, 'activatePolicy']);
         Route::get('/allocation/eligible-donors',           [AllocationController::class, 'eligibleDonors']);
         Route::post('/allocation/run',                      [AllocationController::class, 'run']);
         Route::get('/allocation/pending-allocations',       [AllocationController::class, 'pendingAllocations']);

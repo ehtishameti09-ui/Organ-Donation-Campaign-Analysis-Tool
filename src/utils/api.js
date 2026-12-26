@@ -961,7 +961,7 @@ export const activateAllocationPolicyViaAPI = async (id) => {
   const r = await fetch(`${API_BASE}/allocation/policies/${id}/activate`, {
     method: 'PATCH', headers: getHeaders(true),
   });
-  if (!r.ok) throw new Error('Failed to activate policy');
+  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).message || 'Failed to activate policy');
   return await r.json();
 };
 
