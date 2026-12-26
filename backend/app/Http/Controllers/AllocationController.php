@@ -12,7 +12,11 @@ use App\Models\DonorProfile;
 use App\Models\HospitalProfile;
 use App\Models\RecipientProfile;
 use App\Models\User;
+use App\Services\ActivityLogger;
+use App\Services\MatchState;
 use App\Services\PatientAvailability;
+use App\Support\DataCache;
+use Illuminate\Validation\ValidationException;
 use App\Services\AllocationService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -24,7 +28,28 @@ use App\Rules\PersonName;
 
 class AllocationController extends Controller
 {
+    private const RECIPIENT = 'id,name,email,unique_id,preferred_hospital_id';
+
     public function __construct(private AllocationService $allocator) {}
+
+    /** The ranking hides another hospital's patient; so must the decision made from it. */
+    private function withholdRecipient(AllocationDecision $decision, int $hospitalId): AllocationDecision
+    {
+        $r = $decision->recipient;
+        if ($r && (int) $r->preferred_hospital_id !== $hospitalId) {
+            $r->setAttribute('name', $r->unique_id ?: "REC-{$r->id}");
+            $r->setAttribute('email', null);
+            $r->setAttribute('identity_withheld', true);
+        }
+
+        return $decision;
+    }
+
+    /** Leave out patients already turned down, or whose hospital declined, for this organ. */
+    private function withoutRefused(array $recipients, array $refused): array
+    {
+        return $refused ? array_values(array_filter($recipients, fn ($r) => !isset($refused[$r['user_id']]))) : $recipients;
+    }
 
     /**
      * Resolve the hospital scope for the current user, or abort if disallowed.
@@ -102,6 +127,9 @@ class AllocationController extends Controller
             ]);
         });
 
+        DataCache::bump();
+        $this->logPolicy($request, $policy, $policy->is_active ? 'created and activated' : 'created');
+
         return response()->json(['data' => $policy], 201);
     }
 
@@ -109,11 +137,28 @@ class AllocationController extends Controller
     public function activatePolicy(Request $request, int $id): JsonResponse
     {
         $this->hospitalScope($request);
-        DB::transaction(function () use ($id) {
+        $policy = DB::transaction(function () use ($id) {
+            $policy = AllocationPolicy::findOrFail($id);
             AllocationPolicy::where('is_active', true)->update(['is_active' => false]);
-            AllocationPolicy::findOrFail($id)->update(['is_active' => true]);
+            $policy->update(['is_active' => true]);
+
+            return $policy;
         });
+        // Rankings cached under the old weights must not outlive it.
+        DataCache::bump();
+        $this->logPolicy($request, $policy, 'activated');
+
         return response()->json(['message' => 'Policy activated']);
+    }
+
+    /** One policy ranks for the whole network, so who changed it is on record. */
+    private function logPolicy(Request $request, AllocationPolicy $policy, string $what): void
+    {
+        ActivityLogger::logActivity('allocation_policy', 'Allocation policy '.$what,
+            "{$request->user()->name}: {$policy->name} (version {$policy->version})",
+            ['actor_id' => $request->user()->id, 'scope_hospital_id' => $this->hospitalScope($request)]);
+        ActivityLogger::logAction($request->user()->id, 'allocation_policy', 'Allocation policy '.$what,
+            ['policy_id' => $policy->id, 'weights' => $policy->weights]);
     }
 
     /** POST /api/allocation/run — run allocation for a donor + organ */
@@ -127,11 +172,13 @@ class AllocationController extends Controller
             'policy_id'     => 'sometimes|integer|exists:allocation_policies,id',
         ]);
 
-        $donorBelongs = User::where('id', $data['donor_user_id'])
-            ->where('preferred_hospital_id', $hospitalId)
-            ->exists();
-        if (!$donorBelongs) {
+        $data['organ'] = strtolower(trim($data['organ']));
+        $donor = User::with('donorProfile')->find($data['donor_user_id']);
+        if ((int) $donor->preferred_hospital_id !== $hospitalId) {
             abort(403, 'Donor does not belong to your hospital.');
+        }
+        if ($problem = MatchState::donorProblem($donor, $data['organ'])) {
+            return response()->json(['message' => $problem], 422);
         }
 
         $policy = isset($data['policy_id'])
@@ -224,7 +271,8 @@ class AllocationController extends Controller
             'parent_run_id'    => $original->id,
         ]);
 
-        $comparison = $this->buildComparison($originalResults, $rerank);
+        $comparison = $this->buildComparison(
+            $this->scrubResults($originalResults, $hospitalId), $this->scrubResults($rerank, $hospitalId));
 
         return response()->json([
             'simulation_run_id' => $simRun->id,
@@ -343,50 +391,88 @@ class AllocationController extends Controller
             'donor_user_id'          => 'sometimes|integer|exists:users,id',
             'organ'                  => 'sometimes|string|max:30',
             'selected_recipient_id'  => 'required|integer|exists:users,id',
-            'selected_rank'          => 'required|integer|min:1',
+            'selected_rank'          => 'sometimes|integer|min:1', // what the page showed; the server works out the real one
             'decision_type'          => 'sometimes|in:confirmed,overridden,rejected',
             'override_reason'        => ['nullable', 'string', 'max:2000', MeaningfulText::freeText()],
             'notes'                  => ['nullable', 'string', 'max:2000', MeaningfulText::freeText()],
         ]);
 
         $isRejected = ($data['decision_type'] ?? null) === 'rejected';
-        $isOverride = !$isRejected && $data['selected_rank'] > 1;
-
-        if ($isOverride || $isRejected) {
-            $reason = trim($data['override_reason'] ?? '');
-            $action = $isRejected ? 'rejection' : 'override';
-            if (mb_strlen($reason) < 20) {
-                return response()->json([
-                    'message' => "An {$action} requires a justification of at least 20 characters.",
-                    'errors'  => ['override_reason' => ["Minimum 20 characters required when an {$action} is recorded."]],
-                ], 422);
-            }
-        }
+        $isOverride = false;
 
         // Resolve or create the run + decision atomically.
-        $decision = DB::transaction(function () use ($data, $hospitalId, $isOverride, $isRejected, $request) {
+        $decision = DB::transaction(function () use ($data, $hospitalId, &$isOverride, $isRejected, $request) {
+            $run = null;
             if (isset($data['allocation_run_id'])) {
                 $run = AllocationRun::findOrFail($data['allocation_run_id']);
-                $runDonorBelongs = User::where('id', $run->donor_user_id)
-                    ->where('preferred_hospital_id', $hospitalId)->exists();
-                if (!$runDonorBelongs) abort(403, 'Run not for your hospital.');
-            } else {
-                if (empty($data['donor_user_id']) || empty($data['organ'])) {
-                    abort(422, 'Either allocation_run_id, or donor_user_id + organ, must be provided.');
+                if ($run->mode !== 'live') {
+                    abort(422, 'A simulation cannot be used to allocate an organ. Use the original run.');
                 }
-                $donorBelongs = User::where('id', $data['donor_user_id'])
-                    ->where('preferred_hospital_id', $hospitalId)->exists();
-                if (!$donorBelongs) abort(403, 'Donor not for your hospital.');
+            } elseif (empty($data['donor_user_id']) || empty($data['organ'])) {
+                abort(422, 'Either allocation_run_id, or donor_user_id + organ, must be provided.');
+            }
+            $donorId = (int) ($run?->donor_user_id ?? $data['donor_user_id']);
+            $organ   = strtolower(trim($run?->organ ?? $data['organ']));
 
+            // Both people are locked, in id order, until the decision is stored:
+            // two staff members (or two hospitals choosing the same patient) at
+            // the same moment are dealt with one after the other.
+            $people = User::whereIn('id', [$donorId, (int) $data['selected_recipient_id']])
+                ->orderBy('id')->lockForUpdate()->get()->keyBy('id');
+            $donor     = $people->get($donorId);
+            $recipient = $people->get((int) $data['selected_recipient_id']);
+
+            if (!$donor || (int) $donor->preferred_hospital_id !== $hospitalId) {
+                abort(403, $run ? 'Run not for your hospital.' : 'Donor not for your hospital.');
+            }
+
+            $matches = MatchState::donorMatches($hospitalId, $donorId);
+            if (!$isRejected) {
+                $problem = MatchState::donorProblem($donor, $organ) ?? MatchState::recipientProblem($recipient);
+                if (!$problem && MatchState::organIsTaken($matches['settled'][$donorId] ?? [], $organ, $donor->donorProfile?->donation_type)) {
+                    $problem = 'This donor\'s '.$organ.' has already been allocated.';
+                }
+                if (!$problem && isset(MatchState::busyRecipients([$recipient->id])[$recipient->id])) {
+                    $problem = 'This recipient already has a match in progress or has been transplanted.';
+                }
+                if ($problem) abort(422, $problem);
+            }
+
+            if ($run) {
+                $ranked = $run->results ?? [];
+            } else {
                 $policy = AllocationPolicy::where('is_active', true)->firstOrFail();
                 $this->allocator->setCompatibilityMatrix(BloodCompatibility::asMatrix());
-                [$donorPayload, $recipientPayloads] = $this->buildPayload($data['donor_user_id'], $hospitalId);
-                $ranked = $this->allocator->rank($donorPayload, $recipientPayloads, $policy->weights, $data['organ']);
+                [$donorPayload, $recipientPayloads] = $this->buildPayload($donorId, $hospitalId);
+                $recipientPayloads = $this->withoutRefused($recipientPayloads, $matches['refused'][$donorId][$organ] ?? []);
+                $ranked = $this->allocator->rank($donorPayload, $recipientPayloads, $policy->weights, $organ);
+            }
 
+            // The rank comes from the ranking, never from the request. It decides
+            // whether this is an override that has to be justified, so a request
+            // that simply said "rank 1" used to hide one - and could name a
+            // patient who was not in the ranking at all.
+            $entry = collect($ranked)->first(fn ($r) => (int) ($r['user_id'] ?? 0) === (int) $data['selected_recipient_id']);
+            if (!$entry) {
+                abort(422, 'That recipient is not a compatible candidate for this organ. Refresh the page to see the current ranking.');
+            }
+            $rank = (int) ($entry['rank'] ?? 1);
+            $isOverride = !$isRejected && $rank > 1;
+
+            if (($isOverride || $isRejected) && mb_strlen(trim($data['override_reason'] ?? '')) < 20) {
+                $action = $isRejected ? 'rejection' : 'override';
+                $moved = $isOverride && $rank !== (int) ($data['selected_rank'] ?? $rank)
+                    ? " This recipient is now ranked #{$rank}; refresh the page to see the current ranking." : '';
+                throw ValidationException::withMessages([
+                    'override_reason' => ["An {$action} requires a justification of at least 20 characters.{$moved}"],
+                ]);
+            }
+
+            if (!$run) {
                 $run = AllocationRun::create([
                     'policy_id'        => $policy->id,
-                    'donor_user_id'    => $data['donor_user_id'],
-                    'organ'            => $data['organ'],
+                    'donor_user_id'    => $donorId,
+                    'organ'            => $organ,
                     'weights_snapshot' => $policy->weights,
                     'dataset_snapshot' => [
                         'donor'             => $donorPayload,
@@ -404,7 +490,7 @@ class AllocationController extends Controller
             $decision = AllocationDecision::create([
                 'allocation_run_id'     => $run->id,
                 'selected_recipient_id' => $data['selected_recipient_id'],
-                'selected_rank'         => $data['selected_rank'],
+                'selected_rank'         => $rank,
                 'was_override'          => $isOverride,
                 'was_rejected'          => $isRejected,
                 'override_reason'       => ($isOverride || $isRejected) ? $data['override_reason'] : null,
@@ -426,9 +512,15 @@ class AllocationController extends Controller
         });
 
         // Bust dashboard caches so stat counts update immediately for everyone
-        Cache::flush();
+        DataCache::bump();
+        ActivityLogger::logActivity($isRejected ? 'match_rejected' : ($isOverride ? 'match_overridden' : 'match_confirmed'),
+            $isRejected ? 'Match rejected' : ($isOverride ? 'Match overridden' : 'Match confirmed'),
+            "Allocation decision #{$decision->id} for ".$decision->run?->organ,
+            ['actor_id' => $request->user()->id, 'scope_hospital_id' => $hospitalId]);
 
-        return response()->json(['data' => $decision->load(['recipient:id,name,email', 'decider:id,name', 'run:id,organ'])], 201);
+        $decision->load(['recipient:'.self::RECIPIENT, 'decider:id,name', 'run:id,organ']);
+
+        return response()->json(['data' => $this->withholdRecipient($decision, $hospitalId)], 201);
     }
 
     /** GET /api/allocation/pending-allocations — auto-match all approved donors that have no final decision yet.
@@ -442,8 +534,8 @@ class AllocationController extends Controller
         $limit = max(1, min(50, (int) $request->query('limit', 10)));
         $cacheKey = "allocation:pending:{$hospitalId}:p{$page}:l{$limit}";
 
-        // Cached 5 minutes — invalidated automatically on any decision via Cache::flush()
-        $payload = Cache::remember($cacheKey, 300, function () use ($hospitalId, $request, $page, $limit) {
+        // Cached 5 minutes — a new version starts on any decision (DataCache::bump)
+        $payload = Cache::remember(DataCache::key($cacheKey), 300, function () use ($hospitalId, $request, $page, $limit) {
             return $this->buildPendingAllocations($hospitalId, $request, $page, $limit);
         });
 
@@ -452,15 +544,15 @@ class AllocationController extends Controller
 
     private function buildPendingAllocations(int $hospitalId, Request $request, int $page = 1, int $limit = 10): array
     {
-        // Donors that already have a confirmed (non-rejected) decision — exclude them.
-        // Single SQL query instead of join+pluck loop.
-        $settledDonorIds = AllocationDecision::query()
-            ->select('allocation_runs.donor_user_id')
-            ->join('allocation_runs', 'allocation_runs.id', '=', 'allocation_decisions.allocation_run_id')
-            ->where('allocation_decisions.hospital_id', $hospitalId)
-            ->where('allocation_decisions.was_rejected', false)
-            ->where('allocation_decisions.status', 'confirmed')
-            ->pluck('allocation_runs.donor_user_id');
+        // Leave out what is already promised. By organ, not by donor: matching a
+        // deceased donor's liver used to hide their heart, and a match the other
+        // hospital declined never came back to the list.
+        $past = MatchState::donorMatches($hospitalId);
+        $settledDonorIds = DonorProfile::whereIn('user_id', array_keys($past['settled']))
+            ->get(['user_id', 'pledged_organs', 'donation_type'])
+            ->filter(fn ($p) => collect($p->pledged_organs ?? [])->every(fn ($o) => MatchState::organIsTaken(
+                $past['settled'][$p->user_id], strtolower($o), $p->donation_type, false)))
+            ->pluck('user_id');
 
         $baseDonorQ = User::where('role', 'donor')
             ->where('status', 'approved')
@@ -504,7 +596,10 @@ class AllocationController extends Controller
 
             $organMatches = [];
             foreach ($organs as $organ) {
-                $ranked = $this->allocator->rank($donorPayload, $recipientPayloads, $policy->weights, $organ);
+                $key = strtolower($organ);
+                if (MatchState::organIsTaken($past['settled'][$donor->id] ?? [], $key, $donor->donorProfile?->donation_type, false)) continue;
+                $pool = $this->withoutRefused($recipientPayloads, $past['refused'][$donor->id][$key] ?? []);
+                $ranked = $this->allocator->rank($donorPayload, $pool, $policy->weights, $organ);
                 if (empty($ranked)) {
                     $organMatches[] = [
                         'organ'           => $organ,
@@ -619,6 +714,9 @@ class AllocationController extends Controller
             ->with(['recipientProfile', 'clinicalProfile:id,user_id,dob,gender'])
             ->get();
 
+        $busy = MatchState::busyRecipients();
+        $recipients = $recipients->reject(fn ($u) => isset($busy[$u->id]))->values();
+
         // What patients have reported about being away, unwell or in hospital.
         // Shown to staff beside the ranking; it does not change the score.
         $availability = PatientAvailability::forPatients($recipients->pluck('id')->all());
@@ -667,7 +765,7 @@ class AllocationController extends Controller
     {
         $hospitalId = $this->hospitalScope($request);
         $decisions = AllocationDecision::with([
-            'recipient:id,name,email',
+            'recipient:'.self::RECIPIENT,
             'decider:id,name,role',
             'run:id,organ,policy_id',
             'run.policy:id,version,name',
@@ -675,7 +773,8 @@ class AllocationController extends Controller
             ->where('hospital_id', $hospitalId)
             ->orderByDesc('created_at')
             ->limit(200)
-            ->get();
+            ->get()
+            ->map(fn ($d) => $this->withholdRecipient($d, $hospitalId));
         return response()->json(['data' => $decisions]);
     }
 
@@ -711,12 +810,13 @@ class AllocationController extends Controller
                 'override_pct' => $r->total > 0 ? round(($r->overrides / $r->total) * 100, 1) : 0.0,
             ]);
 
-        $recent = AllocationDecision::with(['recipient:id,name', 'decider:id,name', 'run:id,organ'])
+        $recent = AllocationDecision::with(['recipient:'.self::RECIPIENT, 'decider:id,name', 'run:id,organ'])
             ->where('hospital_id', $hospitalId)
             ->where('was_override', true)
             ->orderByDesc('created_at')
             ->limit(10)
-            ->get();
+            ->get()
+            ->map(fn ($d) => $this->withholdRecipient($d, $hospitalId));
 
         return response()->json([
             'summary'    => [
@@ -900,11 +1000,11 @@ class AllocationController extends Controller
         if (!$donorBelongs) abort(403, 'Run not visible to your hospital.');
 
         $rows  = [['Rank', 'Recipient', 'Blood', 'Organ', 'Age', 'Gender', 'Urgency', 'Waiting Days', 'Survival', 'Urgency Pts', 'Waiting Pts', 'Survival Pts', 'Age Pts', 'Final Score']];
-        foreach (($run->results ?? []) as $r) {
+        foreach ($this->scrubResults($run->results, $hospitalId) as $r) {
             $b = $r['score_breakdown'] ?? [];
             $rows[] = [
                 $r['rank'] ?? '',
-                $r['name'] ?? '',
+                $r['name'] ?? $r['match_code'] ?? '',
                 $r['blood_type'] ?? '',
                 $r['organ_needed'] ?? '',
                 $r['age'] ?? '',
@@ -965,7 +1065,7 @@ class AllocationController extends Controller
             $delta   = ($oldRank !== null) ? ($oldRank - $newRank) : null;
             $rows[] = [
                 'user_id'        => $r['user_id'],
-                'name'           => $r['name'] ?? '—',
+                'name'           => $r['name'] ?? $r['match_code'] ?? '—',
                 'old_rank'       => $oldRank,
                 'new_rank'       => $newRank,
                 'rank_change'    => $delta,

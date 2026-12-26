@@ -42,6 +42,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'role_or_permission' => \Spatie\Permission\Middleware\RoleOrPermissionMiddleware::class,
             'verified.email' => \App\Http\Middleware\EnsureEmailIsVerified::class,
             'not.banned' => \App\Http\Middleware\EnsureUserNotBanned::class,
+            'hospital.approved' => \App\Http\Middleware\EnsureHospitalApproved::class,
             'audit' => \App\Http\Middleware\AuditRequest::class,
         ]);
 
@@ -61,7 +62,8 @@ return Application::configure(basePath: dirname(__DIR__))
 
             if ($e instanceof ValidationException) {
                 return response()->json([
-                    'message' => 'The given data was invalid.',
+                    // The first problem, so screens that only show the message still help.
+                    'message' => collect($e->errors())->flatten()->first() ?: 'The given data was invalid.',
                     'errors' => $e->errors(),
                 ], 422);
             }

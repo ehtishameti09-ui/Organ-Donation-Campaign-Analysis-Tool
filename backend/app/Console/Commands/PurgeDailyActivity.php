@@ -2,6 +2,7 @@
 
 namespace App\Console\Commands;
 
+use App\Http\Controllers\MyCaseController;
 use App\Models\Activity;
 use App\Models\Notification;
 use Carbon\Carbon;
@@ -44,6 +45,9 @@ class PurgeDailyActivity extends Command
             cutoff: $cutoff,
             archive: $archive,
             runId: $runId,
+            // Steps of a patient's own case: their timeline is read from here, and
+            // "approved" used to vanish from it a day later.
+            keep: fn ($q) => $q->whereNotIn('type', MyCaseController::caseEventTypes()),
         );
 
         // Governance notifications (approval outcomes, cold-chain breaches) are
@@ -55,7 +59,10 @@ class PurgeDailyActivity extends Command
             cutoff: $cutoff,
             archive: $archive,
             runId: $runId,
-            keep: fn ($q) => $q->where('is_persistent', false),
+            // Someone who does not sign in every day still has to find what was
+            // decided about them, so unread ones wait a month.
+            keep: fn ($q) => $q->where('is_persistent', false)
+                ->where(fn ($w) => $w->where('is_read', true)->orWhere('created_at', '<', now()->subDays(30))),
         );
 
         $summary = "Daily purge complete — archived & deleted {$activitiesPurged} activity row(s) and {$notificationsPurged} notification row(s) older than {$cutoff->toDateTimeString()}.";

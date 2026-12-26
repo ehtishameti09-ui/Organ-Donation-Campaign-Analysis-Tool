@@ -134,6 +134,7 @@ class DefaultUsersSeeder extends Seeder
         RecipientProfile::updateOrCreate(
             ['user_id' => $recipient->id],
             [
+                'blood_type' => 'B+',
                 'organ_needed' => 'kidney',
                 'diagnosis' => 'End-stage renal disease (ESRD)',
                 'urgency_score' => 7.2,

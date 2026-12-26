@@ -3,9 +3,11 @@
 namespace App\Http\Controllers;
 
 use App\Models\User;
+use App\Support\DataCache;
 use App\Models\Document;
 use App\Models\Activity;
 use App\Models\DonorProfile;
+use App\Models\Organ;
 use Illuminate\Http\Request;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\Cache;
@@ -21,7 +23,7 @@ class DashboardController extends Controller
         $user = $request->user();
         $cacheKey = "dashboard:summary:{$user->id}:{$user->role}";
 
-        $payload = Cache::remember($cacheKey, 5, function () use ($user) {
+        $payload = Cache::remember(DataCache::key($cacheKey), 5, function () use ($user) {
             $hospitalScope = $user->isHospital() ? $user->id : ($user->linked_hospital_id ?? null);
 
             // Reuse existing metrics builder
@@ -29,9 +31,7 @@ class DashboardController extends Controller
 
             // Recent activities — scoped to the user's hospital when applicable so each hospital sees its own audit feed
             $actQuery = Activity::with(['user:id,name,role', 'actor:id,name,role'])->orderByDesc('created_at');
-            if ($hospitalScope) {
-                $actQuery->where('scope_hospital_id', $hospitalScope);
-            }
+            ActivityController::scopeFeed($actQuery, $user);
             $activities = $actQuery->limit(20)->get([
                 'id', 'type', 'icon', 'title', 'description',
                 'user_id', 'actor_id', 'scope_hospital_id', 'metadata',
@@ -45,6 +45,12 @@ class DashboardController extends Controller
                     $q->where('preferred_hospital_id', $hospitalScope)
                       ->orWhere('linked_hospital_id', $hospitalScope);
                 });
+            } elseif ($user->isAdmin()) {
+                $recentUsersQ->whereNotIn('role', ['donor', 'recipient']);
+            } else {
+                // Donors, recipients and staff with no hospital used to be shown
+                // the names and addresses of the newest accounts in the network.
+                $recentUsersQ->whereKey($user->id);
             }
             $recentUsers = $recentUsersQ->limit(10)
                 ->get(['id', 'name', 'email', 'role', 'status', 'created_at']);
@@ -53,7 +59,7 @@ class DashboardController extends Controller
             $approvedHospitals = User::where('role', 'hospital')
                 ->where('status', 'approved')
                 ->limit(50)
-                ->get(['id', 'name', 'email']);
+                ->get(['id', 'name']);
 
             return [
                 'metrics'           => $metrics,
@@ -65,6 +71,22 @@ class DashboardController extends Controller
         });
 
         return response()->json($payload);
+    }
+
+    private function documentCount(?int $hospitalScope): int
+    {
+        return Document::when($hospitalScope, fn ($q) => $q->whereHas('user', fn ($u) => $u
+            ->where('preferred_hospital_id', $hospitalScope)
+            ->orWhere('linked_hospital_id', $hospitalScope)
+            ->orWhere('users.id', $hospitalScope)))->count();
+    }
+
+    private function recentActivities(User $user)
+    {
+        $query = Activity::orderByDesc('created_at');
+        ActivityController::scopeFeed($query, $user);
+
+        return $query->limit(10)->get();
     }
 
     private function computeMetrics(User $user, ?int $hospitalScope): array
@@ -132,7 +154,7 @@ class DashboardController extends Controller
             'pendingCases' => (clone $donorQuery)->where('status', 'submitted')->count() + (clone $recipientQuery)->where('status', 'submitted')->count(),
             'approvedDonors' => (clone $donorQuery)->where('status', 'approved')->count(),
             'approvedRecipients' => (clone $recipientQuery)->where('status', 'approved')->count(),
-            'totalDocuments' => Document::count(),
+            'totalDocuments' => $this->documentCount($hospitalScope),
             'breakdown' => $breakdown,
         ];
     }
@@ -143,7 +165,7 @@ class DashboardController extends Controller
         $hospitalScope = $user->isHospital() ? $user->id : ($user->linked_hospital_id ?? null);
         $cacheKey = "dashboard:chart:{$user->id}:{$hospitalScope}";
 
-        $payload = Cache::remember($cacheKey, 60, function () use ($hospitalScope) {
+        $payload = Cache::remember(DataCache::key($cacheKey), 60, function () use ($hospitalScope) {
             return $this->buildChartData($hospitalScope);
         });
 
@@ -157,7 +179,8 @@ class DashboardController extends Controller
         $transplantCounts = [];
 
         for ($i = 5; $i >= 0; $i--) {
-            $date = now()->subMonths($i);
+            // From the first of the month: the 31st minus a month is not last month.
+            $date = now()->startOfMonth()->subMonths($i);
             $months[] = $date->format('M Y');
             $start = $date->copy()->startOfMonth();
             $end   = $date->copy()->endOfMonth();
@@ -166,8 +189,13 @@ class DashboardController extends Controller
             if ($hospitalScope) $donorQ->where('preferred_hospital_id', $hospitalScope);
             $donorCounts[] = $donorQ->count();
 
-            $txQ = User::where('role', 'donor')->where('status', 'approved')->whereBetween('updated_at', [$start, $end]);
-            if ($hospitalScope) $txQ->where('preferred_hospital_id', $hospitalScope);
+            // Organs actually transplanted. This used to count approved donors by
+            // when their row was last touched.
+            $txQ = Organ::where('status', 'transplanted')->whereBetween('transplanted_at', [$start, $end]);
+            if ($hospitalScope) {
+                $txQ->where(fn ($q) => $q->where('hospital_id', $hospitalScope)
+                    ->orWhereHas('approval', fn ($a) => $a->where('recipient_hospital_id', $hospitalScope)));
+            }
             $transplantCounts[] = $txQ->count();
         }
 
@@ -244,8 +272,8 @@ class DashboardController extends Controller
             'pendingCases' => (clone $donorQuery)->where('status', 'submitted')->count() + (clone $recipientQuery)->where('status', 'submitted')->count(),
             'approvedDonors' => (clone $donorQuery)->where('status', 'approved')->count(),
             'approvedRecipients' => (clone $recipientQuery)->where('status', 'approved')->count(),
-            'totalDocuments' => Document::count(),
-            'recentActivities' => Activity::orderByDesc('created_at')->limit(10)->get(),
+            'totalDocuments' => $this->documentCount($hospitalScope),
+            'recentActivities' => $this->recentActivities($user),
         ]);
     }
 }

@@ -24,7 +24,7 @@ class PublicPortalController extends Controller
 
     private function cached(string $key, callable $fn)
     {
-        return Cache::remember("public:{$key}:v1", (int) config('public_portal.cache_seconds', 600), $fn);
+        return Cache::remember(\App\Support\DataCache::key("public:{$key}:v1"), (int) config('public_portal.cache_seconds', 600), $fn);
     }
 
     /** GET /api/public/overview */

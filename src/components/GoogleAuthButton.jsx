@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { getGoogleOAuthStatus } from '../utils/api';
+import { getGoogleOAuthStatus, newGoogleNonce } from '../utils/api';
 import { toast } from '../utils/toast';
 import { API_ORIGIN } from '../config';
 
@@ -55,7 +55,7 @@ const GoogleAuthButton = ({
       toast('Choose an account type first.', 'warning');
       return;
     }
-    const qs = new URLSearchParams({ intent, ...(role ? { role } : {}) });
+    const qs = new URLSearchParams({ intent, ...(role ? { role } : {}), nonce: newGoogleNonce() });
     window.location.href = `${API_ORIGIN}/api/oauth/google/redirect?${qs}`;
   };
 

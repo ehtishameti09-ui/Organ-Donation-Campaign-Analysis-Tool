@@ -1,9 +1,9 @@
 import { useState, useEffect } from 'react';
-import { login, verifyLoginTwoFactor, canRecoverDeletedAccount, restoreDeletedAccount, cleanupExpiredDeletedAccounts, BAN_CATEGORIES, submitAppeal, validateEmail } from '../utils/auth';
+import { login, verifyLoginTwoFactor, restoreDeletedAccount, cleanupExpiredDeletedAccounts, BAN_CATEGORIES, submitAppeal, validateEmail } from '../utils/auth';
 import { useEmailField, EmailFieldError } from './EmailField';
-import { sendPasswordResetLinkViaAPI, verifyResetCodeViaAPI, resetPasswordViaAPI, resendTwoFactorLoginCode } from '../utils/api';
+import { sendPasswordResetLinkViaAPI, verifyResetCodeViaAPI, resetPasswordViaAPI, resendTwoFactorLoginCode, exchangeGoogleCode } from '../utils/api';
 import { toast } from '../utils/toast';
-import { firstTextError } from '../utils/validation';
+import { firstTextError, passwordProblem } from '../utils/validation';
 import GoogleAuthButton from './GoogleAuthButton';
 import { API_BASE } from '../config';
 
@@ -43,24 +43,50 @@ const Login = ({ onLoginSuccess, onCreateAccount, onOpenPortal }) => {
     return () => clearInterval(id);
   }, [twoFA, otpSecondsLeft]);
 
-  // Pick up a Google 2FA challenge (set by App.jsx after OAuth callback when user has 2FA enabled)
+  // Pick up what Google sign-in could not finish by itself (set by App.jsx)
   useEffect(() => {
-    const open2FA = () => {
-      if (window.__google2FA) {
-        setTwoFA({
-          challengeToken: window.__google2FA.challengeToken,
-          maskedEmail: window.__google2FA.maskedEmail || 'your email',
-        });
-        setOtpCode('');
-        setOtpSecondsLeft(40);
-        toast(`Verification code sent to ${window.__google2FA.maskedEmail || 'your email'}.`, 'info');
-        window.__google2FA = null;
-      }
+    const pickUp = () => {
+      const result = window.__googleResult;
+      if (!result) return;
+      window.__googleResult = null;
+      if (result.requires_2fa) startOtp(result);
+      else showBlocked(result);
     };
-    open2FA();
-    window.addEventListener('google:2fa-open', open2FA);
-    return () => window.removeEventListener('google:2fa-open', open2FA);
+    pickUp();
+    window.addEventListener('google:result', pickUp);
+    return () => window.removeEventListener('google:result', pickUp);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  const startOtp = ({ challenge_token, masked_email }) => {
+    setTwoFA({ challengeToken: challenge_token, maskedEmail: masked_email || 'your email' });
+    setOtpCode('');
+    setOtpSecondsLeft(40);
+    toast(`Verification code sent to ${masked_email || 'your email'}.`, 'info');
+  };
+
+  // A refused sign-in for a banned or deleted account carries the details to show.
+  const showBlocked = (error) => {
+    const info = {
+      id: error.user_id,
+      name: error.user_name || email,
+      email: error.user_email || email,
+      hospital_id: error.user_hospital_id || null,
+      appealToken: error.appeal_token || null,
+      restoreCode: error.restore_code || null,
+    };
+    if (error.banned) {
+      setBannedUserInfo({ ...info, banDetails: error.ban_details || {} });
+      setShowBannedModal(true);
+      return true;
+    }
+    if (error.deleted) {
+      setDeletedUserInfo({ ...info, deletionDetails: error.deletion_details || {} });
+      setShowDeletedRecoveryModal(true);
+      return true;
+    }
+    return false;
+  };
 
   const [showBannedModal, setShowBannedModal] = useState(false);
   const [bannedUserInfo, setBannedUserInfo] = useState(null);
@@ -159,7 +185,7 @@ const Login = ({ onLoginSuccess, onCreateAccount, onOpenPortal }) => {
 
     setAppealLoading(true);
     try {
-      await submitAppeal(target.id, appealExplanation, {}, appealType);
+      await submitAppeal(target.id, appealExplanation, {}, appealType, target.appealToken);
       toast('Appeal submitted. A different administrator will review it within 7 days.', 'success');
       setShowAppealModal(false);
       setAppealExplanation('');
@@ -223,7 +249,8 @@ const Login = ({ onLoginSuccess, onCreateAccount, onOpenPortal }) => {
   const handleResetPassword = async () => {
     if (!newPassword.trim()) { toast('Please enter a new password.', 'error'); return; }
     if (newPassword !== confirmPassword) { toast('Passwords do not match.', 'error'); return; }
-    if (newPassword.length < 8) { toast('Password must be at least 8 characters long.', 'error'); return; }
+    const weak = passwordProblem(newPassword);
+    if (weak) { toast(weak, 'error'); return; }
 
     setForgotLoading(true);
     try {
@@ -244,19 +271,29 @@ const Login = ({ onLoginSuccess, onCreateAccount, onOpenPortal }) => {
   };
 
   const handleRecoverAccount = async () => {
-    if (!password.trim()) {
+    const restoreCode = deletedUserInfo?.restoreCode;
+    if (!restoreCode && !password.trim()) {
       toast('Please enter your password to restore the account.', 'error');
       return;
     }
     try {
-      // Public restore re-verifies credentials and signs the user back in (returns a token).
-      const user = await restoreDeletedAccount(email, password);
+      // Either way the person has just proved who they are, and is signed back in.
+      const result = restoreCode ? await exchangeGoogleCode(restoreCode, true) : await restoreDeletedAccount(email, password);
+      if (result.requires_2fa) {
+        setShowDeletedRecoveryModal(false);
+        setDeletedUserInfo(null);
+        startOtp(result);
+        return;
+      }
+      const user = result.user;
       setShowDeletedRecoveryModal(false);
       setDeletedUserInfo(null);
       toast(`Welcome back, ${user?.name || ''}! Your account has been restored.`, 'success');
       setTimeout(() => onLoginSuccess(user), 600);
     } catch (err) {
-      toast(err.message || 'Account recovery failed.', 'error');
+      setShowDeletedRecoveryModal(false);
+      setDeletedUserInfo(null);
+      if (!showBlocked(err)) toast(err.message || 'Account recovery failed.', 'error');
     }
   };
 
@@ -280,11 +317,8 @@ const Login = ({ onLoginSuccess, onCreateAccount, onOpenPortal }) => {
       const result = await login(email, password);
       // 2FA challenge — switch to OTP entry view
       if (result && result.requires2FA) {
-        setTwoFA({ challengeToken: result.challengeToken, maskedEmail: result.maskedEmail });
-        setOtpCode('');
-        setOtpSecondsLeft(40);
+        startOtp({ challenge_token: result.challengeToken, masked_email: result.maskedEmail });
         setLoading(false);
-        toast(`Verification code sent to ${result.maskedEmail}.`, 'info');
         return;
       }
       const user = result;
@@ -292,27 +326,7 @@ const Login = ({ onLoginSuccess, onCreateAccount, onOpenPortal }) => {
       setTimeout(() => onLoginSuccess(user), 500);
     } catch (error) {
       // The backend may have sent us a rich payload — surface the right recovery modal
-      if (error.banned) {
-        setBannedUserInfo({
-          id: error.user_id,
-          name: error.user_name || email,
-          email: error.user_email || email,
-          ban_details: error.ban_details || {},
-          hospital_id: error.user_hospital_id || null,
-        });
-        setShowBannedModal(true);
-        setLoading(false);
-        return;
-      }
-      if (error.deleted) {
-        setDeletedUserInfo({
-          id: error.user_id,
-          name: error.user_name || email,
-          email: error.user_email || email,
-          deletionDetails: error.deletion_details || {},
-          hospital_id: error.user_hospital_id || null,
-        });
-        setShowDeletedRecoveryModal(true);
+      if (showBlocked(error)) {
         setLoading(false);
         return;
       }
@@ -353,7 +367,8 @@ const Login = ({ onLoginSuccess, onCreateAccount, onOpenPortal }) => {
       toast(`Welcome back, ${user.name}!`, 'success');
       setTimeout(() => onLoginSuccess(user), 400);
     } catch (err) {
-      toast(err.message || 'Invalid code.', 'error');
+      if (showBlocked(err)) cancelOtp();
+      else toast(err.message || 'Invalid code.', 'error');
       setVerifyingOtp(false);
     }
   };
@@ -934,7 +949,7 @@ const Login = ({ onLoginSuccess, onCreateAccount, onOpenPortal }) => {
           { id: 'reset',   label: 'New Password' },
         ];
         const currentIdx = steps.findIndex(s => s.id === forgotStep);
-        const pwStrong = newPassword.length >= 8 && /[A-Za-z]/.test(newPassword) && /\d/.test(newPassword);
+        const pwStrong = !passwordProblem(newPassword);
         return (
         <div className="modal-overlay show">
           <div className="modal" style={{ maxWidth: '460px', maxHeight: '90vh', overflowY: 'auto' }}>
@@ -1057,7 +1072,7 @@ const Login = ({ onLoginSuccess, onCreateAccount, onOpenPortal }) => {
               {forgotStep === 'reset' && (
                 <>
                   <p style={{ fontSize: '13px', color: 'var(--text2)', marginTop: 0, marginBottom: '18px', lineHeight: '1.6' }}>
-                    Choose a strong password — at least 8 characters with a mix of letters and numbers.
+                    Choose a strong password — at least 12 characters with upper and lower case letters, a number and a symbol.
                   </p>
                   <div className="form-group">
                     <label className="form-label">New password</label>
@@ -1096,7 +1111,7 @@ const Login = ({ onLoginSuccess, onCreateAccount, onOpenPortal }) => {
                     </div>
                     {newPassword && (
                       <div style={{ marginTop: '6px', display: 'flex', gap: '4px' }}>
-                        {[newPassword.length >= 8, /[A-Z]/.test(newPassword), /\d/.test(newPassword), /[^A-Za-z0-9]/.test(newPassword)].map((ok, i) => (
+                        {[newPassword.length >= 12, /[A-Z]/.test(newPassword), /\d/.test(newPassword), /[^A-Za-z0-9]/.test(newPassword)].map((ok, i) => (
                           <div key={i} style={{ flex: 1, height: '3px', borderRadius: '2px', background: ok ? 'var(--accent)' : 'var(--border)' }} />
                         ))}
                       </div>

@@ -415,6 +415,7 @@ class ImportDataset extends Command
                   'public:overview:v1', 'public:login:v1'] as $key) {
             Cache::forget($key);
         }
+        \App\Support\DataCache::bump();
         app(PermissionRegistrar::class)->forgetCachedPermissions();
     }
 

@@ -1,6 +1,6 @@
 import { useState, useEffect, lazy, Suspense } from 'react';
 import { getCurrentUser, logout, initSuperAdmin, login, getUnreadNotifications } from './utils/auth';
-import { getMeViaAPI } from './utils/api';
+import { getMeViaAPI, exchangeGoogleCode } from './utils/api';
 import { toast } from './utils/toast';
 import Login from './components/Login';
 import Register from './components/Register';
@@ -38,7 +38,7 @@ import './styles/App.css';
  * This has to happen here, not inside an effect. The history/popstate effect
  * further down calls `replaceState(..., window.location.pathname + hash)` to
  * normalise the URL on first load — and `pathname` carries no query string, so
- * that call silently destroys `?token=…` before the OAuth effect, declared
+ * that call silently destroys `?google_code=…` before the OAuth effect, declared
  * later, ever gets to read it. React runs effects in declaration order, so the
  * OAuth handler always lost the race and every Google sign-in fell through to
  * "no session" and bounced back to the login screen.
@@ -47,6 +47,13 @@ import './styles/App.css';
  * the only point guaranteed to be earlier than the rewrite.
  */
 const OAUTH_SEARCH = typeof window !== 'undefined' ? window.location.search : '';
+let googleCodeUsed = false;
+
+// The login screen shows the emailed-code step and the banned/deleted notices.
+const showOnLogin = (result) => {
+  window.__googleResult = result;
+  window.dispatchEvent(new CustomEvent('google:result'));
+};
 
 const PageLoader = () => (
   <div style={{ padding: '40px', textAlign: 'center', color: 'var(--text2)', fontSize: '13px' }}>
@@ -205,20 +212,18 @@ function App() {
   useEffect(() => {
     initSuperAdmin();
 
-    // Handle Google OAuth callbacks — URL shapes from the backend:
-    //   ?error=...                                  → friendly error toast
-    //   ?error=...&register=1                       → unregistered email; toast + jump to Create account
-    //   ?token=...&user_id=...                      → existing user signed in, finalize session
-    //   ?google_2fa=...&masked_email=...            → 2FA challenge, show OTP modal
+    // Coming back from Google, the URL carries one of:
+    //   ?error=...              → friendly error toast
+    //   ?error=...&register=1   → unregistered email; toast + jump to Create account
+    //   ?google_code=...        → one-time code, swapped for a session below
     // Read the snapshot taken at module load, not window.location — by the time
     // this runs the URL has already been normalised and the params are gone.
     const params = new URLSearchParams(OAUTH_SEARCH);
-    const oauthToken = params.get('token');
     const oauthError = params.get('error');
-    const google2FA = params.get('google_2fa');
+    const googleCode = params.get('google_code');
 
     if (oauthError) {
-      toast(decodeURIComponent(oauthError), 'error');
+      toast(oauthError, 'error');
       // Clean the OAuth params out of the URL, leaving a Login-shaped entry beneath.
       window.history.replaceState(
         { page: 'dashboard', settingsTab: null, showRegister: false },
@@ -231,43 +236,28 @@ function App() {
       return;
     }
 
-    if (google2FA) {
-      // Stash for Login.jsx to pick up and open the OTP modal
-      window.__google2FA = {
-        challengeToken: google2FA,
-        maskedEmail: params.get('masked_email') || '',
-      };
+    if (googleCode) {
+      if (googleCodeUsed) return; // the code works once; React's dev mode runs this twice
+      googleCodeUsed = true;
       window.history.replaceState({ page: 'dashboard', settingsTab: null }, '', window.location.pathname + '#dashboard');
-      window.dispatchEvent(new CustomEvent('google:2fa-open'));
-      return;
-    }
+      exchangeGoogleCode(googleCode)
+        .then(result => {
+          if (result.requires_2fa) return showOnLogin(result);
 
-    if (oauthToken) {
-      // `setup=1` marks an account that was just created through Google sign-up.
-      // It has an email and a role but nothing else yet, so send it straight to
-      // the form that finishes the job rather than to an empty dashboard.
-      const isNewAccount = params.get('setup') === '1';
-
-      localStorage.setItem('odcat_token', oauthToken);
-      window.history.replaceState({ page: 'dashboard', settingsTab: null }, '', window.location.pathname + '#dashboard');
-      getMeViaAPI()
-        .then(user => {
-          localStorage.setItem('odcat_user', JSON.stringify(user));
-          localStorage.setItem('odcat_current', JSON.stringify(user));
+          const user = result.user;
           setCurrentUser(user);
-
-          if (isNewAccount) {
+          if (result.setup) {
+            // A brand-new account has an email and a role and nothing else yet.
             toast(`Welcome, ${user.name?.split(' ')[0] || 'there'}! Just a few details to finish.`, 'success');
             if (user.role === 'hospital') setCurrentPage('complete-hospital-registration');
             else if (user.role === 'donor' || user.role === 'recipient') setCurrentPage('complete-registration');
             return;
           }
-
           toast(`Welcome, ${user.name?.split(' ')[0] || 'User'}!`, 'success');
         })
-        .catch(() => {
-          localStorage.removeItem('odcat_token');
-          toast('Google sign-in failed. Please try again.', 'error');
+        .catch(err => {
+          if (err.banned || err.deleted) return showOnLogin(err);
+          toast(err.message || 'Google sign-in failed. Please try again.', 'error');
         });
       return;
     }
@@ -647,6 +637,7 @@ function App() {
               setCurrentUser(updatedUser);
               localStorage.setItem('odcat_current', JSON.stringify(updatedUser));
             }}
+            onAccountDeleted={handleLogout}
           />
         );
       }

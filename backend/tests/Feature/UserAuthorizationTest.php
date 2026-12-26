@@ -259,6 +259,10 @@ class UserAuthorizationTest extends TestCase
     {
         $superAdmin = $this->makeUser('super_admin');
         $applicant  = $this->makeUser('hospital', ['status' => 'pending']);
+        \App\Models\HospitalProfile::create([
+            'user_id' => $applicant->id, 'hospital_name' => 'Applicant Hospital',
+            'registration_number' => 'PMDC-TST-2026-001', 'license_number' => 'SHC-TST-2026-LIC',
+        ]);
 
         $this->actingAs($superAdmin, 'sanctum')
             ->postJson("/api/hospitals/{$applicant->id}/approve")
@@ -313,7 +317,7 @@ class UserAuthorizationTest extends TestCase
         foreach (['approved', 'registered', 'rejected', 'warned'] as $attempt) {
             $this->actingAs($recipient, 'sanctum')
                 ->patchJson("/api/users/{$recipient->id}", ['status' => $attempt])
-                ->assertStatus(403);
+                ->assertStatus($attempt === 'warned' ? 422 : 403);
         }
 
         $this->assertSame('pending', $recipient->fresh()->status);

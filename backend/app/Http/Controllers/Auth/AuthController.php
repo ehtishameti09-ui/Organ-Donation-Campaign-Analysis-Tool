@@ -11,6 +11,7 @@ use App\Models\ClinicalProfile;
 use App\Notifications\VerifyEmailNotification;
 use App\Rules\StrongPassword;
 use App\Services\ActivityLogger;
+use App\Support\AccountStatus;
 use Illuminate\Http\Request;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\Auth;
@@ -139,6 +140,10 @@ class AuthController extends Controller
             extra: ['user_id' => $user->id, 'actor_id' => $user->id]
         );
         ActivityLogger::logAction($user->id, 'register', 'New '.$data['role'].' registration');
+        // The mailbox itself was proven (see GoogleAuthController::proveMailboxOwner).
+        if ($requireEmailVerify) {
+            ActivityLogger::logAction($user->id, 'email_verified', 'Email address verified before registration');
+        }
 
         // Issue token
         $token = $user->createToken('auth_token')->plainTextToken;
@@ -163,8 +168,12 @@ class AuthController extends Controller
 
         $key = 'login:'.strtolower($credentials['email']).'|'.$request->ip();
 
-        if (RateLimiter::tooManyAttempts($key, 5)) {
-            $seconds = RateLimiter::availableIn($key);
+        // A second, wider limit on failures from one address: the first is per
+        // email, so on its own it allows five guesses at every account there is.
+        $ipKey = 'login-ip:'.$request->ip();
+
+        if (RateLimiter::tooManyAttempts($key, 5) || RateLimiter::tooManyAttempts($ipKey, 30)) {
+            $seconds = max(RateLimiter::availableIn($key), RateLimiter::availableIn($ipKey));
             return response()->json([
                 'message' => "Too many login attempts. Try again in {$seconds} seconds.",
             ], 429);
@@ -175,8 +184,16 @@ class AuthController extends Controller
         // NOTE: distinguishing "no account" from "wrong password" trades a small
         // amount of security (allows email enumeration) for clearer UX, as
         // requested for this project.
-        if (!$user || !$user->password) {
+        if ($user && !$user->password) {
             RateLimiter::hit($key, 60);
+            RateLimiter::hit($ipKey, 60);
+            return response()->json([
+                'message' => 'This account has no password yet. Use "Continue with Google", or choose a password with "Forgot password".',
+            ], 401);
+        }
+        if (!$user) {
+            RateLimiter::hit($key, 60);
+            RateLimiter::hit($ipKey, 60);
             // No user row to attach an action_log to (the FK would fail). The
             // attempt is still rate-limited above.
             return response()->json([
@@ -185,89 +202,15 @@ class AuthController extends Controller
         }
         if (!Hash::check($credentials['password'], $user->password)) {
             RateLimiter::hit($key, 60);
+            RateLimiter::hit($ipKey, 60);
             ActivityLogger::logAction($user->id, 'login_failed', 'Incorrect password', ['email' => $credentials['email']]);
             return response()->json([
                 'message' => 'Incorrect password. Please try again.',
             ], 401);
         }
 
-        // Banned check — auto-lift expired temporary bans before deciding
-        if ($user->banned) {
-            $banDetails = $user->ban_details ?? [];
-            $expiry = $banDetails['expiry_date'] ?? null;
-            $isTemporary = ($banDetails['ban_type'] ?? null) === 'temporary';
-
-            if ($isTemporary && $expiry && now()->greaterThan(\Carbon\Carbon::parse($expiry))) {
-                // Temporary ban has expired — lift it automatically
-                $user->update([
-                    'banned' => false,
-                    'status' => 'approved',
-                    'ban_details' => null,
-                ]);
-                ActivityLogger::logAction($user->id, 'ban_expired', 'Temporary ban expired and auto-lifted');
-                $user->refresh();
-            } else {
-                $banningAdminId = $banDetails['admin_id'] ?? null;
-                $banningAdmin = $banningAdminId ? User::find($banningAdminId) : null;
-                return response()->json([
-                    'message'    => 'Your account has been banned.',
-                    'banned'     => true,
-                    'ban_details' => $this->camelizeKeys($banDetails) + [
-                        'banningAdminId'   => $banningAdminId,
-                        'banningAdminName' => $banningAdmin?->name,
-                    ],
-                    'user_id'    => $user->id,
-                    'user_name'  => $user->name,
-                    'user_email' => $user->email,
-                    'user_hospital_id' => $user->linked_hospital_id ?? $user->preferred_hospital_id,
-                ], 403);
-            }
-        }
-
-        // Soft-deleted check
-        if ($user->is_deleted) {
-            $details = $user->deletion_details ?? [];
-            $deletingAdminId = $details['admin_id'] ?? null;
-            $isSelfDelete = !empty($details['is_self_delete']) || $deletingAdminId === $user->id;
-            $deletingAdmin = (!$isSelfDelete && $deletingAdminId) ? User::find($deletingAdminId) : null;
-            $hospitalScope = $user->linked_hospital_id ?? $user->preferred_hospital_id;
-
-            $deletionPayload = [
-                'reason'             => $details['reason'] ?? null,
-                'category'           => $details['category'] ?? null,
-                'isSelfDelete'       => $isSelfDelete,
-                'deletingAdminId'    => $deletingAdminId,
-                'deletingAdminName'  => $deletingAdmin?->name,
-                'deletionDate'       => $details['deletion_date'] ?? null,
-                'recoveryDeadline'   => optional($user->recovery_deadline)->toIso8601String(),
-            ];
-
-            if ($user->recovery_deadline && $user->recovery_deadline->isFuture()) {
-                return response()->json([
-                    'message'           => 'Account marked for deletion. You can recover it.',
-                    'deleted'           => true,
-                    'recovery_deadline' => $user->recovery_deadline,
-                    'deletion_details'  => $deletionPayload,
-                    'user_id'           => $user->id,
-                    'user_name'         => $user->name,
-                    'user_email'        => $user->email,
-                    'user_hospital_id'  => $hospitalScope,
-                ], 403);
-            }
-            return response()->json([
-                'message'          => 'Account permanently deleted.',
-                'deleted'          => true,
-                'deletion_details' => $deletionPayload,
-                'user_id'          => $user->id,
-            ], 403);
-        }
-
-        // Account locked
-        if ($user->locked_until && $user->locked_until->isFuture()) {
-            return response()->json([
-                'message' => 'Account locked until '.$user->locked_until->toDateTimeString(),
-            ], 423);
-        }
+        // Banned, deleted or locked: explain, and hand over the appeal token.
+        if ($blocked = AccountStatus::blocked($user)) return $blocked;
 
         RateLimiter::clear($key);
 
@@ -367,12 +310,16 @@ class AuthController extends Controller
             return response()->json(['message' => 'Verification link expired or invalid.'], 403);
         }
 
+        // Opening the emailed link is what proves the mailbox, so it is recorded
+        // even when the account was already marked verified at registration.
+        $known = \App\Models\ActionLog::where('user_id', $user->id)->where('action_type', 'email_verified')->exists();
+        if (!$known) ActivityLogger::logAction($user->id, 'email_verified', 'Email address verified');
+
         if ($user->email_verified_at) {
             return response()->json(['message' => 'Email already verified.', 'verified' => true]);
         }
 
         $user->forceFill(['email_verified_at' => now()])->save();
-        ActivityLogger::logAction($user->id, 'email_verified', 'Email address verified');
 
         return response()->json(['message' => 'Email verified successfully.', 'verified' => true]);
     }

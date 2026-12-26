@@ -6,6 +6,7 @@ use App\Models\Appeal;
 use App\Models\CaseAppeal;
 use App\Models\Notification;
 use App\Models\User;
+use App\Support\AccountStatus;
 use App\Support\CaseScope;
 use App\Services\ActivityLogger;
 use Illuminate\Http\Request;
@@ -20,25 +21,60 @@ class AppealController extends Controller
     public function index(Request $request): JsonResponse
     {
         $user = $request->user();
-        $query = Appeal::query()->with('user');
+        $query = Appeal::query()->with('user:'.self::USER_FIELDS);
         if (!$user->isAdmin()) $query->where('user_id', $user->id);
+        else $this->scopeToAdmin($query, $user);
         if ($status = $request->query('status')) $query->where('status', $status);
         return response()->json(['appeals' => $query->orderByDesc('created_at')->get()]);
     }
 
-    /** POST /api/appeals — submit a ban/delete appeal (no auth needed: banned/deleted users
-     *  cannot log in, so they submit from the login modal). We protect against spam by
-     *  requiring the target user to actually be banned or soft-deleted. */
+    /** What an appeal list shows about the person: never the whole record. */
+    private const USER_FIELDS = 'id,name,email,role,status,unique_id,banned,ban_details,is_deleted,deletion_details,linked_hospital_id,preferred_hospital_id';
+
+    /**
+     * Super admin: every appeal. Hospital-linked admin: people of that hospital.
+     * An admin with no hospital: people with no hospital. Listing used to show
+     * every admin every hospital's appeals, with the full user record.
+     */
+    private function scopeToAdmin($query, User $admin): void
+    {
+        if ($admin->role === 'super_admin') return;
+
+        $hospital = $admin->linked_hospital_id;
+        $query->whereHas('user', fn ($q) => $hospital
+            ? $q->where(fn ($w) => $w->where('linked_hospital_id', $hospital)->orWhere('preferred_hospital_id', $hospital))
+            : $q->whereNull('linked_hospital_id')->whereNull('preferred_hospital_id'));
+    }
+
+    /** POST /api/appeals — the signed-in person appeals for themselves. */
     public function store(Request $request): JsonResponse
     {
+        return $this->submit($request, $request->user());
+    }
+
+    /**
+     * POST /api/appeals/public — a banned or deleted person cannot sign in, so
+     * they appeal from the sign-in page. The token in the refused sign-in shows
+     * who they are; a bare user id used to be enough, so anyone could file (and
+     * use up) somebody else's appeal and read back the reason for their ban.
+     */
+    public function storePublic(Request $request): JsonResponse
+    {
+        $target = User::find(AccountStatus::userIdFromAppealToken((string) $request->input('appeal_token')));
+        if (!$target) {
+            return response()->json(['message' => 'Please try to sign in again, then submit your appeal.'], 403);
+        }
+
+        return $this->submit($request, $target);
+    }
+
+    private function submit(Request $request, User $target): JsonResponse
+    {
         $data = $request->validate([
-            'user_id'         => ['required', 'integer', 'exists:users,id'],
-            'explanation'     => ['required', 'string', 'min:20', MeaningfulText::freeText()],
-            'evidence'        => ['nullable', 'array'],
+            'explanation'     => ['required', 'string', 'min:20', 'max:5000', MeaningfulText::freeText()],
+            'evidence'        => ['nullable', 'array', 'max:20'],
             'original_action' => ['required', Rule::in(['ban', 'delete', 'case_rejection'])],
         ]);
-
-        $target = User::findOrFail($data['user_id']);
 
         // Verify the user is in a state that warrants an appeal
         if ($data['original_action'] === 'ban' && !$target->banned) {
@@ -94,7 +130,7 @@ class AppealController extends Controller
         // the original action (conflict of interest). Super admins are always notified as a
         // fallback so appeals never go unseen.
         $hospitalScope = $target->linked_hospital_id ?? $target->preferred_hospital_id;
-        $reviewerQuery = User::whereIn('role', ['admin', 'super_admin'])->whereNull('deleted_at');
+        $reviewerQuery = User::whereIn('role', ['admin', 'super_admin'])->where('is_deleted', false);
         $reviewerQuery->where(function ($q) use ($hospitalScope) {
             $q->where('role', 'super_admin');
             if ($hospitalScope) {
@@ -131,15 +167,21 @@ class AppealController extends Controller
         if (!$admin->isAdmin()) {
             return response()->json(['message' => 'Only administrators can review appeals.'], 403);
         }
+        if ($appeal->status !== 'pending') {
+            return response()->json(['message' => 'This appeal has already been reviewed.'], 409);
+        }
+        if (!$appeal->user) {
+            return response()->json(['message' => 'The account this appeal belongs to no longer exists.'], 404);
+        }
         // Conflict-of-interest: cannot review your own ban/delete
-        if ($appeal->original_admin_id && $appeal->original_admin_id === $admin->id) {
+        if ($appeal->original_admin_id && (int) $appeal->original_admin_id === (int) $admin->id) {
             return response()->json(['message' => 'Conflict of interest — another admin must review this appeal.'], 403);
         }
         // Hospital-scope: hospital-linked admins can only review appeals for users tied to
         // their own hospital. Super admins can review anything.
-        if ($admin->role === 'admin' && $admin->linked_hospital_id) {
+        if ($admin->role !== 'super_admin') {
             $targetHospital = $appeal->user->linked_hospital_id ?? $appeal->user->preferred_hospital_id;
-            if ($targetHospital !== $admin->linked_hospital_id) {
+            if ((int) $targetHospital !== (int) $admin->linked_hospital_id) {
                 return response()->json(['message' => 'This appeal is for a user from another hospital.'], 403);
             }
         }
@@ -157,10 +199,10 @@ class AppealController extends Controller
             // Lift the ban / restore deletion / reopen the rejected case
             $user = $appeal->user;
             if ($appeal->original_action === 'ban') {
-                $user->update(['banned' => false, 'status' => 'approved', 'ban_details' => null]);
+                if ($user->banned) AccountStatus::liftBan($user);
             } elseif ($appeal->original_action === 'delete') {
-                $user->update(['is_deleted' => false, 'status' => 'approved', 'deletion_details' => null, 'recovery_deadline' => null]);
-            } else {
+                if ($user->is_deleted) AccountStatus::liftDeletion($user);
+            } elseif ($user->status === 'rejected') {
                 // case_rejection — reopen the case for a fresh review
                 $user->update(['status' => 'submitted']);
                 $resetFields = [
@@ -189,9 +231,10 @@ class AppealController extends Controller
     public function caseAppealsIndex(Request $request): JsonResponse
     {
         $user = $request->user();
-        $query = CaseAppeal::query()->with('user');
-        if ($user->isHospital()) $query->where('hospital_id', $user->id);
-        elseif (!$user->isAdmin()) $query->where('user_id', $user->id);
+        $query = CaseAppeal::query()->with('user:'.self::USER_FIELDS);
+        $hospitalId = in_array($user->role, ['hospital', 'admin'], true) ? CaseScope::hospitalIdFor($user) : null;
+        if ($hospitalId) $query->where('hospital_id', $hospitalId);
+        elseif ($user->role !== 'super_admin') $query->where('user_id', $user->id);
         if ($status = $request->query('status')) $query->where('status', $status);
         return response()->json(['case_appeals' => $query->orderByDesc('created_at')->get()]);
     }
@@ -200,9 +243,18 @@ class AppealController extends Controller
     {
         $user = $request->user();
         $data = $request->validate([
-            'hospital_id' => ['required', 'integer', 'exists:users,id'],
-            'appeal_text' => ['required', 'string', 'min:20', MeaningfulText::freeText()],
+            'hospital_id' => ['required', 'integer'],
+            'appeal_text' => ['required', 'string', 'min:20', 'max:5000', MeaningfulText::freeText()],
         ]);
+        if (!in_array($user->role, ['donor', 'recipient'], true) || $user->status !== 'rejected') {
+            return response()->json(['message' => 'Your case is not currently rejected.'], 422);
+        }
+        if ((int) $data['hospital_id'] !== (int) $user->preferred_hospital_id) {
+            return response()->json(['message' => 'You can only appeal to the hospital that reviewed your case.'], 422);
+        }
+        if (CaseAppeal::where('user_id', $user->id)->where('status', 'pending')->exists()) {
+            return response()->json(['message' => 'You already have a pending appeal under review.'], 409);
+        }
         $appeal = CaseAppeal::create([
             'user_id' => $user->id,
             'hospital_id' => $data['hospital_id'],
@@ -234,6 +286,10 @@ class AppealController extends Controller
             'notes' => ['nullable', 'string', MeaningfulText::freeText()],
         ]);
 
+        if ($caseAppeal->status !== 'pending') {
+            return response()->json(['message' => 'This appeal has already been reviewed.'], 409);
+        }
+
         $caseAppeal->update([
             'status' => $data['decision'],
             'reviewed_by' => $user->id,
@@ -241,7 +297,7 @@ class AppealController extends Controller
             'reviewed_at' => now(),
         ]);
 
-        if ($data['decision'] === 'reopened') {
+        if ($data['decision'] === 'reopened' && $caseUser->status === 'rejected') {
             $caseUser = $caseAppeal->user;
             $caseUser->update(['status' => 'submitted']);
             if ($caseUser->donorProfile) $caseUser->donorProfile()->update(['case_status' => 'submitted', 'verification_status' => 'submitted']);

@@ -7,6 +7,7 @@ use App\Models\Organ;
 use App\Models\OrganEvent;
 use App\Models\User;
 use App\Services\ActivityLogger;
+use App\Support\DataCache;
 use App\Services\ColdChainMonitor;
 use App\Services\Notifier;
 use Illuminate\Http\JsonResponse;
@@ -89,7 +90,7 @@ class OrganController extends Controller
     private function findScoped(Request $request, int $id, bool $forWrite): Organ
     {
         $scope = $this->scope($request, $forWrite);
-        $organ = Organ::with(['donor:id,name,unique_id', 'recipient:id,name,unique_id', 'hospital:id,name'])->findOrFail($id);
+        $organ = Organ::with(['donor:id,name,unique_id', 'recipient:id,name,unique_id,preferred_hospital_id', 'hospital:id,name'])->findOrFail($id);
 
         if ($scope !== null && (int) $organ->hospital_id !== $scope) {
             abort(403, 'That organ belongs to another hospital.');
@@ -123,7 +124,7 @@ class OrganController extends Controller
             'alert'  => 'sometimes|in:all,at_risk',
         ]);
 
-        $organs = Organ::with(['donor:id,name,unique_id', 'recipient:id,name,unique_id', 'hospital:id,name'])
+        $organs = Organ::with(['donor:id,name,unique_id', 'recipient:id,name,unique_id,preferred_hospital_id', 'hospital:id,name'])
             ->when($scope !== null, fn ($q) => $q->where('hospital_id', $scope))
             ->when(!empty($data['status']) && $data['status'] !== 'all', fn ($q) => $q->where('status', $data['status']))
             ->orderByRaw("FIELD(status,'in_transit','allocated','available','transplanted','discarded','expired')")
@@ -181,8 +182,9 @@ class OrganController extends Controller
     {
         $scope = $this->scope($request, true);
 
+        if (is_string($request->input('organ_type'))) $request->merge(['organ_type' => strtolower(trim($request->input('organ_type')))]);
         $data = $request->validate([
-            'organ_type'       => 'required|string|max:30',
+            'organ_type'       => ['required', 'string', \Illuminate\Validation\Rule::in(array_keys(config('governance.cold_ischemia_minutes')))],
             'donor_user_id'    => 'nullable|integer|exists:users,id',
             'case_approval_id' => 'nullable|integer|exists:case_approvals,id',
             'recovered_at'     => 'nullable|date|before_or_equal:now',
@@ -203,7 +205,19 @@ class OrganController extends Controller
             }
         }
 
-        $organType = strtolower(trim($data['organ_type']));
+        $organType = $data['organ_type'];
+
+        // The case already says whose organ this is and what it is. Without a
+        // case the donor must be this hospital's own: the answer shows their name.
+        if ($approval) {
+            if ($approval->organ && strtolower($approval->organ) !== $organType) {
+                return response()->json(['message' => "That case is for a {$approval->organ}, not a {$organType}."], 422);
+            }
+            $data['donor_user_id'] = $approval->donor_user_id;
+        } elseif (!empty($data['donor_user_id'])) {
+            $ours = User::whereKey($data['donor_user_id'])->where('role', 'donor')->where('preferred_hospital_id', $scope)->exists();
+            if (!$ours) return response()->json(['message' => 'That donor is not registered with your hospital.'], 403);
+        }
         $recovered = !empty($data['recovered_at']) ? \Carbon\Carbon::parse($data['recovered_at']) : now();
 
         $organ = DB::transaction(function () use ($data, $approval, $organType, $recovered, $scope, $request) {
@@ -235,7 +249,7 @@ class OrganController extends Controller
         ActivityLogger::logActivity('organ_recovered', 'Organ registered',
             "{$organ->reference} ({$organType}) entered the cold chain", ['actor_id' => $request->user()->id]);
 
-        Cache::flush();
+        DataCache::bump();
 
         return response()->json(['data' => $this->present($organ->fresh(['donor', 'recipient', 'hospital']))], 201);
     }
@@ -264,6 +278,13 @@ class OrganController extends Controller
             ], 422);
         }
 
+        if ($new === $organ->status) {
+            return response()->json(['message' => 'The organ is already recorded as '.str_replace('_', ' ', $new).'.'], 422);
+        }
+        if ($new === 'transplanted' && !$organ->recipient_user_id) {
+            return response()->json(['message' => 'This organ has no recipient. Register it against an approved case before recording a transplant.'], 422);
+        }
+
         $chain = $organ->coldChain();
         $now   = now();
 
@@ -289,9 +310,9 @@ class OrganController extends Controller
         ActivityLogger::logActivity('organ_' . $new, self::statusTitle($new),
             "{$organ->reference} → {$new}", ['actor_id' => $request->user()->id]);
         ActivityLogger::logAction($request->user()->id, 'organ_status_changed',
-            $data['reason'] ?? $data['note'], ['organ_id' => $organ->id, 'status' => $new]);
+            $data['reason'] ?? $data['note'] ?? null, ['organ_id' => $organ->id, 'status' => $new]);
 
-        Cache::flush();
+        DataCache::bump();
 
         return response()->json(['data' => $this->present($organ->fresh(['donor', 'recipient', 'hospital']))]);
     }
@@ -423,7 +444,12 @@ class OrganController extends Controller
             'hospital_id'    => (int) $o->hospital_id,
             'hospital_name'  => $o->relationLoaded('hospital') ? optional($o->hospital)->name : null,
             'donor'          => $o->donor ? ['id' => $o->donor->id, 'name' => $o->donor->name] : null,
-            'recipient'      => $o->recipient ? ['id' => $o->recipient->id, 'name' => $o->recipient->name] : null,
+            'recipient'      => $o->recipient ? [
+                'id'   => $o->recipient->id,
+                // Another hospital's patient is known here by code, as in the match.
+                'name' => (int) $o->recipient->preferred_hospital_id === (int) $o->hospital_id
+                    ? $o->recipient->name : ($o->recipient->unique_id ?: "REC-{$o->recipient->id}"),
+            ] : null,
             'case_approval_id' => $o->case_approval_id,
             'recovered_at'   => optional($o->recovered_at)?->toIso8601String(),
             'transplanted_at'=> optional($o->transplanted_at)?->toIso8601String(),

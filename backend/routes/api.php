@@ -11,6 +11,7 @@ use App\Http\Controllers\UserController;
 use App\Http\Controllers\HospitalController;
 use App\Http\Controllers\DonorController;
 use App\Http\Controllers\MyCaseController;
+use App\Http\Controllers\PatientRecordController;
 use App\Http\Controllers\PatientReportController;
 use App\Http\Controllers\RecipientController;
 use App\Http\Controllers\DocumentController;
@@ -27,19 +28,22 @@ use App\Http\Controllers\OutcomeController;
 use App\Http\Controllers\GovernanceController;
 
 // Public routes (no authentication required)
-Route::post('/register', [AuthController::class, 'register'])->middleware('throttle:10,1')->name('register');
+// The last part names the counter. Without it every guest limit shares one per
+// address, and simply loading the public pages used up the sign-up allowance.
+Route::post('/register', [AuthController::class, 'register'])->middleware('throttle:10,1,register:')->name('register');
 Route::post('/login', [AuthController::class, 'login'])->name('login');
-Route::post('/password-reset/send-link', [PasswordResetController::class, 'sendResetLink'])->middleware('throttle:20,1')->name('password.send-link');
-Route::post('/password-reset/verify-code', [PasswordResetController::class, 'verifyCode'])->middleware('throttle:20,1')->name('password.verify-code');
-Route::post('/password-reset/reset', [PasswordResetController::class, 'reset'])->middleware('throttle:20,1')->name('password.reset');
-Route::post('/email/verify/{id}/{hash}', [AuthController::class, 'verifyEmail'])->middleware('throttle:20,1')->name('verification.verify');
+Route::post('/password-reset/send-link', [PasswordResetController::class, 'sendResetLink'])->middleware('throttle:20,1,reset-send:')->name('password.send-link');
+Route::post('/password-reset/verify-code', [PasswordResetController::class, 'verifyCode'])->middleware('throttle:20,1,reset-verify:')->name('password.verify-code');
+Route::post('/password-reset/reset', [PasswordResetController::class, 'reset'])->middleware('throttle:20,1,reset:')->name('password.reset');
+Route::post('/email/verify/{id}/{hash}', [AuthController::class, 'verifyEmail'])->middleware('throttle:20,1,email-verify:')->name('verification.verify');
 Route::get('/oauth/google/status',   [GoogleAuthController::class, 'status'])->name('oauth.google.status');
 Route::get('/oauth/google/redirect', [GoogleAuthController::class, 'redirect'])->name('oauth.google.redirect');
-Route::get('/oauth/google/callback', [GoogleAuthController::class, 'callback'])->name('oauth.google.callback');
+Route::get('/oauth/google/callback', [GoogleAuthController::class, 'callback'])->middleware('throttle:sign-in-step')->name('oauth.google.callback');
+Route::post('/oauth/google/exchange', [GoogleAuthController::class, 'exchange'])->middleware('throttle:sign-in-step')->name('oauth.google.exchange');
 
 // Public 2FA endpoints (used during the login challenge)
-Route::post('/2fa/email/verify', [TwoFactorController::class, 'verifyLoginCode'])->name('2fa.email.verify');
-Route::post('/2fa/email/resend', [TwoFactorController::class, 'resendLoginCode'])->name('2fa.email.resend');
+Route::post('/2fa/email/verify', [TwoFactorController::class, 'verifyLoginCode'])->middleware('throttle:sign-in-step')->name('2fa.email.verify');
+Route::post('/2fa/email/resend', [TwoFactorController::class, 'resendLoginCode'])->middleware('throttle:sign-in-step')->name('2fa.email.resend');
 
 // Pre-account verification (email link + phone OTP). No DB rows are created
 // here — state lives in the cache; /api/register consumes the tokens.
@@ -47,14 +51,13 @@ Route::post('/2fa/email/resend', [TwoFactorController::class, 'resendLoginCode']
 // (3 free, 30s cooldown, max 5 in 10min); the route throttle is just a
 // per-IP backstop against scripted abuse — keep it generous so the
 // controller's nicer messages are what users actually see.
-Route::post('/auth/email/start',   [EmailVerificationController::class, 'start'])->middleware('throttle:30,10')->name('auth.email.start');
-Route::post('/auth/email/confirm', [EmailVerificationController::class, 'confirm'])->middleware('throttle:30,1')->name('auth.email.confirm');
-Route::get('/auth/email/status',   [EmailVerificationController::class, 'status'])->middleware('throttle:120,1')->name('auth.email.status');
+Route::post('/auth/email/start',   [EmailVerificationController::class, 'start'])->middleware('throttle:30,10,email-start:')->name('auth.email.start');
+Route::post('/auth/email/confirm', [EmailVerificationController::class, 'confirm'])->middleware('throttle:30,1,email-confirm:')->name('auth.email.confirm');
+Route::get('/auth/email/status',   [EmailVerificationController::class, 'status'])->middleware('throttle:120,1,email-status:')->name('auth.email.status');
 
 // Public appeals endpoint — banned/deleted users can't log in, so they submit from
-// the login modal. Server-side validation ensures only actually banned/deleted users
-// can create appeals, and duplicate-pending checks prevent spam.
-Route::post('/appeals/public', [\App\Http\Controllers\AppealController::class, 'store'])->middleware('throttle:5,1')->name('appeals.public.store');
+// the login modal, with the appeal token that the refused sign-in handed them.
+Route::post('/appeals/public', [\App\Http\Controllers\AppealController::class, 'storePublic'])->middleware('throttle:5,1,appeal:')->name('appeals.public.store');
 
 // Public self-restore — a self-deleted user has no token, so they re-verify
 // email + password from the login modal to recover their account.
@@ -77,7 +80,7 @@ Route::middleware('throttle:public-reports')->group(function () {
 // recipients) must be able to submit registration documents before verifying
 // their email. The controller still enforces ownership, role and status rules.
 Route::middleware(['auth:sanctum', 'not.banned', 'audit'])->group(function () {
-    Route::post('/documents/upload', [DocumentController::class, 'upload'])->name('documents.upload');
+    Route::post('/documents/upload', [DocumentController::class, 'upload'])->middleware('throttle:document-uploads')->name('documents.upload');
     Route::get('/documents', [DocumentController::class, 'index'])->name('documents.index');
     Route::get('/documents/{document}/download', [DocumentController::class, 'download'])->name('documents.download');
     Route::delete('/documents/{document}', [DocumentController::class, 'destroy'])->name('documents.destroy');
@@ -118,7 +121,7 @@ Route::middleware(['auth:sanctum', 'verified.email', 'not.banned', 'audit'])->gr
     Route::get('/donors', [DonorController::class, 'index'])->name('donors.index');
     Route::post('/donors/complete-registration', [DonorController::class, 'completeRegistration'])->name('donors.complete-registration');
     Route::post('/donors/sign-consent', [DonorController::class, 'signConsent'])->name('donors.sign-consent');
-    Route::post('/donors/{donor}/verify', [DonorController::class, 'verify'])->name('donors.verify');
+    Route::post('/donors/{donor}/verify', [DonorController::class, 'verify'])->middleware('hospital.approved')->name('donors.verify');
 
     // Your own case (donor / recipient self-service)
     Route::get('/me/case-timeline', [MyCaseController::class, 'timeline'])->name('me.case-timeline');
@@ -137,8 +140,12 @@ Route::middleware(['auth:sanctum', 'verified.email', 'not.banned', 'audit'])->gr
     // Recipients
     Route::get('/recipients', [RecipientController::class, 'index'])->name('recipients.index');
     Route::post('/recipients/complete-registration', [RecipientController::class, 'completeRegistration'])->name('recipients.complete-registration');
-    Route::post('/recipients/{recipient}/verify', [RecipientController::class, 'verify'])->name('recipients.verify');
-    Route::patch('/recipients/{recipient}/case', [RecipientController::class, 'updateCase'])->name('recipients.update-case');
+    Route::post('/recipients/{recipient}/verify', [RecipientController::class, 'verify'])->middleware('hospital.approved')->name('recipients.verify');
+    Route::patch('/recipients/{recipient}/case', [RecipientController::class, 'updateCase'])->middleware('hospital.approved')->name('recipients.update-case');
+
+    // Patient records entered by hospital staff (data entry workspace)
+    Route::post('/patient-records', [PatientRecordController::class, 'store'])->middleware('hospital.approved')->name('patient-records.store');
+    Route::patch('/patient-records/{patient}', [PatientRecordController::class, 'update'])->middleware('hospital.approved')->name('patient-records.update');
 
     // Notifications
     Route::get('/notifications', [NotificationController::class, 'index'])->name('notifications.index');
@@ -172,11 +179,13 @@ Route::middleware(['auth:sanctum', 'verified.email', 'not.banned', 'audit'])->gr
 
     // Admin requests — controller enforces role rules (hospital submits; super_admin reviews)
     Route::get('/admin-requests',                       [AdminRequestController::class, 'index']);
-    Route::post('/admin-requests',                      [AdminRequestController::class, 'store']);
+    Route::post('/admin-requests',                      [AdminRequestController::class, 'store'])->middleware('hospital.approved');
     Route::post('/admin-requests/{id}/approve',         [AdminRequestController::class, 'approve']);
     Route::post('/admin-requests/{id}/reject',          [AdminRequestController::class, 'reject']);
     Route::delete('/admin-requests/{id}',               [AdminRequestController::class, 'cancel']);
 
+    // Modules 7-11 are for approved hospitals (EnsureHospitalApproved).
+    Route::middleware('hospital.approved')->group(function () {
     // Module 7 — Hospital Approval Board.
     // Deliberately NOT inside the role:hospital|admin group: doctors provide the
     // clinical sign-off and super_admin/auditor need read-only oversight for the
@@ -232,6 +241,7 @@ Route::middleware(['auth:sanctum', 'verified.email', 'not.banned', 'audit'])->gr
     Route::post('/governance/alerts/{id}/acknowledge',     [GovernanceController::class, 'acknowledge'])->whereNumber('id')->name('governance.acknowledge');
     Route::get('/governance/settings',                     [GovernanceController::class, 'settings'])->name('governance.settings');
     Route::put('/governance/settings',                     [GovernanceController::class, 'updateSettings'])->name('governance.settings.update');
+    });
 
     // Admin-only routes
     Route::middleware(['role:super_admin|admin'])->group(function () {
@@ -246,7 +256,7 @@ Route::middleware(['auth:sanctum', 'verified.email', 'not.banned', 'audit'])->gr
 
     // Module 4 — Explainable Allocation Engine
     // Restricted to hospitals + hospital-linked admins (not super_admin or unlinked admins) to prevent bias.
-    Route::middleware(['role:hospital|admin'])->group(function () {
+    Route::middleware(['role:hospital|admin', 'hospital.approved'])->group(function () {
         // Employee management — hospital + linked admin can directly create employees for their hospital
         Route::post('/users/create-employee', [UserController::class, 'createEmployee'])->name('users.create-employee');
 
@@ -278,7 +288,7 @@ Route::middleware(['auth:sanctum', 'verified.email', 'not.banned', 'audit'])->gr
 // Scheduled jobs over HTTP, for hosts with no scheduler process. Key-protected;
 // see App\Http\Controllers\CronController.
 Route::match(['get', 'post'], '/cron/run', \App\Http\Controllers\CronController::class)
-    ->middleware('throttle:20,1')
+    ->middleware('throttle:20,1,cron:')
     ->name('cron.run');
 
 // Health check + lightweight public feature flags the frontend uses to

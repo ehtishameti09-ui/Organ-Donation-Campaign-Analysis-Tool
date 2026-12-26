@@ -18,7 +18,7 @@ use Illuminate\Http\Request;
 class SecurityLogger
 {
     /**
-     * @param  string  $via  '' for password login, '_2fa' for a 2FA login.
+     * @param  string  $via  '' for password login, '_2fa' for a 2FA login, '_google' for Google.
      */
     public static function recordLogin(User $user, Request $request, string $via = ''): array
     {
@@ -30,7 +30,7 @@ class SecurityLogger
         // Prior successful logins for this account (exclude the row we just may
         // write — we query before logging). No history => first login, trusted.
         $history = ActionLog::where('user_id', $user->id)
-            ->whereIn('action_type', ['login_success', 'login_success_2fa'])
+            ->whereIn('action_type', ['login_success', 'login_success_2fa', 'login_success_google', 'login_google'])
             ->latest('id')
             ->limit(200)
             ->get(['ip_address', 'user_agent']);
@@ -54,7 +54,7 @@ class SecurityLogger
             'user_id' => $user->id,
             'admin_id' => $user->id,
             'action_type' => 'login_success'.$via,
-            'reason' => $suspicious ? 'Suspicious login: '.implode('; ', $reasons) : 'User logged in'.($via ? ' with 2FA' : ''),
+            'reason' => $suspicious ? 'Suspicious login: '.implode('; ', $reasons) : 'User logged in'.(['_2fa' => ' with 2FA', '_google' => ' with Google'][$via] ?? ''),
             'action_details' => [
                 'ip' => $ip,
                 'device' => $deviceLabel,

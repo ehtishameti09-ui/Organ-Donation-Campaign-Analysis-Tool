@@ -47,6 +47,20 @@ class RecipientProfile extends Model
         ];
     }
 
+    /**
+     * Days waited, counted up to today while the patient is on the list. The
+     * column alone never moved after it was written, so waiting time - a
+     * quarter of the default matching score - stood still, and stayed at zero
+     * for everyone who registered through the site.
+     */
+    public function getDaysOnWaitlistAttribute($value): int
+    {
+        $stored = (int) $value;
+        if (($this->attributes['case_status'] ?? null) !== 'approved' || !$this->submission_date) return $stored;
+
+        return max($stored, (int) $this->submission_date->diffInDays(now()));
+    }
+
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);

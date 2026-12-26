@@ -199,6 +199,7 @@ odcat/
 - **Access control:** every route checks the role, and hospital data is scoped so staff only see their own hospital's patients.
 - **Passwords:** hashed with Argon2id, with a strong-password rule. Sign-in tokens expire after 8 hours and are revoked on logout or password reset.
 - **Rate limits:** on sign-in, two-factor codes, registration, password reset, account restore, appeals and the public reports.
+- **Matching:** the server ranks patients itself, records every override with a reason, and never promises an organ or a patient twice.
 - **Safe output:** CSV exports are protected against spreadsheet formula injection, and user text is escaped in reports and notifications.
 - **Headers:** a Content-Security-Policy on the front end; nosniff, frame-deny and no-referrer on the API. Server errors never reveal internal details.
 - **Database:** the live API uses a database account that can read and write data but cannot change or drop tables.

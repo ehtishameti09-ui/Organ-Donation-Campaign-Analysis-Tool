@@ -1049,7 +1049,7 @@ const Dashboard = ({ user, onNavigate, onUserUpdated }) => {
                     icon={act.icon || '📋'}
                     action={act.title}
                     user={act.description || ''}
-                    time={timeAgo(act.created_at || act.timestamp)}
+                    time={timeAgo(act.timestamp || act.created_at)}
                   />
                 ))
               )}
@@ -1174,7 +1174,7 @@ const Dashboard = ({ user, onNavigate, onUserUpdated }) => {
               <div style={{ padding: '16px', textAlign: 'center', color: 'var(--text3)', fontSize: '13px' }}>No recent activity</div>
             ) : (
               activities.map((act, i) => (
-                <ActivityItem key={i} icon={act.icon} action={act.title} user={act.description} time={timeAgo(act.timestamp)} />
+                <ActivityItem key={i} icon={act.icon} action={act.title} user={act.description} time={timeAgo(act.timestamp || act.created_at)} />
               ))
             )}
           </div>

@@ -19,6 +19,24 @@ class HospitalController extends Controller
      *  Replaces 5 parallel calls in UserManagement. Cached 30s; busted on hospital approve/reject. */
     public function overview(Request $request): JsonResponse
     {
+        // The User Management page of the super admin and of admins. It carries
+        // applicants' papers and administrators' addresses.
+        $actor = $request->user();
+        if (!in_array($actor->role, ['super_admin', 'admin'], true)) {
+            return response()->json(['message' => 'Only administrators can see the hospital register.'], 403);
+        }
+        if ($actor->role === 'admin' && $actor->linked_hospital_id) {
+            $own = User::with('hospitalProfile')->find($actor->linked_hospital_id);
+
+            return response()->json([
+                'approved' => $own ? [app(AuthController::class)->userResource($own)] : [],
+                'pending'  => [], 'rejected' => [],
+                'admins'   => User::where('role', 'admin')->where('status', 'approved')
+                    ->where('linked_hospital_id', $actor->linked_hospital_id)->orderBy('name')
+                    ->get(['id', 'name', 'email', 'linked_hospital_id', 'created_at']),
+            ]);
+        }
+
         $cacheKey = 'hospitals:overview:v1';
         $payload = Cache::remember($cacheKey, 30, function () {
             $auth = app(AuthController::class);
@@ -49,20 +67,38 @@ class HospitalController extends Controller
     /** GET /api/hospitals — list all approved hospitals (used for selection dropdowns) */
     public function index(Request $request): JsonResponse
     {
-        $status = $request->query('status', 'approved');
+        $actor = $request->user();
+        $oversees = $actor->role === 'super_admin' || ($actor->role === 'admin' && !$actor->linked_hospital_id);
+        // Everyone else gets the approved list only, with the details a hospital
+        // would put on its own front door.
+        $status = $oversees ? $request->query('status', 'approved') : 'approved';
         $hospitals = User::where('role', 'hospital')
             ->where('status', $status)
             ->with('hospitalProfile')
             ->orderBy('name')
             ->get();
+        $auth = app(AuthController::class);
+
         return response()->json([
-            'hospitals' => $hospitals->map(fn ($h) => app(AuthController::class)->userResource($h)),
+            'hospitals' => $hospitals->map(fn ($h) => $oversees ? $auth->userResource($h) : [
+                'id' => $h->id, 'name' => $h->name, 'role' => 'hospital', 'status' => $h->status,
+                'email' => $h->email, 'phone' => $h->phone, 'uniqueId' => $h->unique_id,
+                'hospitalName' => $h->hospitalProfile?->hospital_name,
+                'hospitalAddress' => $h->hospitalProfile?->hospital_address,
+                'registrationNumber' => $h->hospitalProfile?->registration_number,
+                'city' => $h->hospitalProfile?->city,
+            ]),
         ]);
     }
 
     /** GET /api/hospitals/pending — list pending + info_requested + rejected hospitals for admin review */
     public function pending(Request $request): JsonResponse
     {
+        $actor = $request->user();
+        if ($actor->role !== 'super_admin' && !($actor->role === 'admin' && !$actor->linked_hospital_id)) {
+            return response()->json(['message' => 'Only the super admin can see hospital applications.'], 403);
+        }
+
         $statusFilter = $request->query('status'); // optional: 'pending','info_requested','rejected'
 
         $query = User::where('role', 'hospital')
@@ -92,9 +128,18 @@ class HospitalController extends Controller
      * reason). Super admins and general, unlinked admins may decide; admins
      * attached to a hospital may not.
      */
-    private function assertMayDecideOnHospitals(Request $request): ?JsonResponse
+    private function assertMayDecideOnHospitals(Request $request, User $hospital): ?JsonResponse
     {
         $actor = $request->user();
+
+        // Reject and request-info did not look at whose account it was, so any
+        // user at all - the super admin included - could be set to "rejected".
+        if ($hospital->role !== 'hospital') {
+            return response()->json(['message' => 'Not a hospital user.'], 422);
+        }
+        if ($hospital->banned || $hospital->is_deleted) {
+            return response()->json(['message' => 'This account is banned or deleted. Lift that first.'], 422);
+        }
 
         if ($actor->role === 'admin' && !empty($actor->linked_hospital_id)) {
             return response()->json([
@@ -107,10 +152,11 @@ class HospitalController extends Controller
 
     public function approve(Request $request, User $hospital): JsonResponse
     {
-        if ($denied = $this->assertMayDecideOnHospitals($request)) return $denied;
+        if ($denied = $this->assertMayDecideOnHospitals($request, $hospital)) return $denied;
 
-        if ($hospital->role !== 'hospital') {
-            return response()->json(['message' => 'Not a hospital user.'], 422);
+        // Google sign-ups arrive before their licence details do.
+        if (!$hospital->hospitalProfile?->license_number) {
+            return response()->json(['message' => 'This hospital has not sent its registration and licence numbers yet.'], 422);
         }
 
         $data = $request->validate(['feedback' => ['nullable', 'string', 'max:1000', MeaningfulText::freeText()]]);
@@ -142,7 +188,7 @@ class HospitalController extends Controller
     /** POST /api/hospitals/{hospital}/reject */
     public function reject(Request $request, User $hospital): JsonResponse
     {
-        if ($denied = $this->assertMayDecideOnHospitals($request)) return $denied;
+        if ($denied = $this->assertMayDecideOnHospitals($request, $hospital)) return $denied;
 
         $data = $request->validate(['reason' => ['required', 'string', 'min:5', MeaningfulText::freeText()]]);
         $hospital->update(['status' => 'rejected']);
@@ -169,7 +215,7 @@ class HospitalController extends Controller
     /** POST /api/hospitals/{hospital}/request-info */
     public function requestInfo(Request $request, User $hospital): JsonResponse
     {
-        if ($denied = $this->assertMayDecideOnHospitals($request)) return $denied;
+        if ($denied = $this->assertMayDecideOnHospitals($request, $hospital)) return $denied;
 
         $data = $request->validate(['message' => ['required', 'string', 'min:5', MeaningfulText::freeText()]]);
         $hospital->update(['status' => 'info_requested']);

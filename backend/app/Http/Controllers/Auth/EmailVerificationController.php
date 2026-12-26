@@ -133,7 +133,6 @@ class EmailVerificationController extends Controller
             Cache::forget($curKey);
             return response()->json([
                 'message' => 'We could not send the verification email right now. Please try again in a moment.',
-                'detail'  => $sendError,
             ], 502);
         }
 

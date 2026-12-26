@@ -665,7 +665,7 @@ class OutcomeController extends Controller
         );
 
         // Public figures (Module 12) and governance (Module 11) are cached.
-        Cache::flush();
+        \App\Support\DataCache::bump();
 
         return response()->json(['data' => $this->presentFollowUp($f->fresh('recorder'))], $existing ? 200 : 201);
     }

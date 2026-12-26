@@ -20,9 +20,10 @@ class EnsureUserNotBanned
             ], 403);
         }
 
-        if ($user && $user->is_deleted && $user->recovery_deadline?->isPast()) {
+        // Restoring is done from the sign-in page, so no session outlives a deletion.
+        if ($user && $user->is_deleted && !$request->routeIs('users.restore-self', 'logout')) {
             return response()->json([
-                'message' => 'Your account has been permanently deleted.',
+                'message' => 'This account has been deleted.',
                 'deleted' => true,
             ], 403);
         }

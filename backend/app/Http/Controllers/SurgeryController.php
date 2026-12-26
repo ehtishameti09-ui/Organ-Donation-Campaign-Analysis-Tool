@@ -8,6 +8,7 @@ use App\Models\SurgeryBooking;
 use App\Models\SurgicalResource;
 use App\Models\User;
 use App\Services\ActivityLogger;
+use App\Support\DataCache;
 use App\Services\Notifier;
 use App\Services\SurgeryScheduler;
 use Carbon\Carbon;
@@ -117,6 +118,10 @@ class SurgeryController extends Controller
             'user_id' => 'nullable|integer|exists:users,id',
         ]);
 
+        if (!empty($data['user_id']) && !User::whereKey($data['user_id'])->where('linked_hospital_id', $scope)->where('role', 'doctor')->exists()) {
+            return response()->json(['message' => 'That person is not a doctor at your hospital.'], 422);
+        }
+
         $exists = SurgicalResource::where('hospital_id', $scope)
             ->where('type', $data['type'])->where('code', $data['code'])->exists();
         if ($exists) {
@@ -194,6 +199,9 @@ class SurgeryController extends Controller
         $end   = Carbon::parse($data['scheduled_end']);
         $mins  = $start->diffInMinutes($end);
 
+        if ($end->isPast()) {
+            return response()->json(['message' => 'That time has already passed. Please choose a future slot.'], 422);
+        }
         if ($mins < $min || $mins > $max) {
             return response()->json([
                 'message' => "A surgery slot must be between {$min} minutes and " . round($max / 60) . " hours long.",
@@ -249,7 +257,24 @@ class SurgeryController extends Controller
             if ($o->isTerminal()) {
                 return response()->json(['message' => "That organ is already recorded as {$o->status} and cannot be scheduled."], 422);
             }
+            if ($linkedCase && (int) $o->case_approval_id !== (int) $linkedCase->id) {
+                return response()->json(['message' => 'That organ is not the one allocated in this case.'], 422);
+            }
             $recipientId = $recipientId ?: $o->recipient_user_id;
+            // Booking by organ alone is still a booking for that organ's case.
+            $data['case_approval_id'] = $data['case_approval_id'] ?? $o->case_approval_id;
+        }
+
+        // One operation per organ and per case in a hospital's theatres.
+        if (!empty($data['organ_id']) || !empty($data['case_approval_id'])) {
+            $already = SurgeryBooking::where('hospital_id', $scope)->whereIn('status', ['scheduled', 'in_progress', 'completed'])
+                ->where(fn ($q) => $q
+                    ->when(!empty($data['organ_id']), fn ($w) => $w->orWhere('organ_id', $data['organ_id']))
+                    ->when(!empty($data['case_approval_id']), fn ($w) => $w->orWhere('case_approval_id', $data['case_approval_id'])))
+                ->first();
+            if ($already) {
+                return response()->json(['message' => "This transplant already has a surgery booked (booking #{$already->id}). Cancel that one first to move it."], 422);
+            }
         }
 
         $result = $this->scheduler->book(
@@ -277,7 +302,7 @@ class SurgeryController extends Controller
         ActivityLogger::logActivity('surgery_scheduled', 'Surgery scheduled',
             "Booking #{$booking->id} for " . $start->format('d M H:i'), ['actor_id' => $request->user()->id]);
 
-        Cache::flush();
+        DataCache::bump();
 
         return response()->json(['data' => $this->presentBooking($booking->fresh(['theatre', 'surgeon', 'icuBed', 'recipient', 'organ']))], 201);
     }
@@ -294,7 +319,7 @@ class SurgeryController extends Controller
             'status' => 'sometimes|string|max:20',
         ]);
 
-        $rows = SurgeryBooking::with(['theatre', 'surgeon', 'icuBed', 'recipient:id,name', 'organ:id,reference,organ_type'])
+        $rows = SurgeryBooking::with(['theatre', 'surgeon', 'icuBed', 'recipient:id,name,unique_id,preferred_hospital_id', 'organ:id,reference,organ_type'])
             ->when($scope !== null, fn ($q) => $q->where('hospital_id', $scope))
             ->when(!empty($data['from']), fn ($q) => $q->where('scheduled_end', '>=', Carbon::parse($data['from'])))
             ->when(!empty($data['to']), fn ($q) => $q->where('scheduled_start', '<=', Carbon::parse($data['to'])))
@@ -327,7 +352,7 @@ class SurgeryController extends Controller
         $gridStart = $anchor->copy()->startOfWeek(Carbon::MONDAY);
         $gridEnd   = $anchor->copy()->endOfMonth()->endOfWeek(Carbon::SUNDAY);
 
-        $rows = SurgeryBooking::with(['theatre', 'surgeon', 'icuBed', 'recipient:id,name', 'organ:id,reference,organ_type'])
+        $rows = SurgeryBooking::with(['theatre', 'surgeon', 'icuBed', 'recipient:id,name,unique_id,preferred_hospital_id', 'organ:id,reference,organ_type'])
             ->when($scope !== null, fn ($q) => $q->where('hospital_id', $scope))
             ->where('scheduled_start', '<=', $gridEnd)
             ->where('scheduled_end', '>=', $gridStart)
@@ -404,7 +429,7 @@ class SurgeryController extends Controller
         ActivityLogger::logActivity('surgery_' . $data['status'], 'Surgery ' . $data['status'],
             "Booking #{$b->id}", ['actor_id' => $request->user()->id]);
 
-        Cache::flush();
+        DataCache::bump();
 
         return response()->json(['data' => $this->presentBooking($b->fresh(['theatre', 'surgeon', 'icuBed', 'recipient', 'organ']))]);
     }
@@ -565,7 +590,11 @@ class SurgeryController extends Controller
             'theatre'          => $b->theatre ? ['id' => $b->theatre->id, 'name' => $b->theatre->name, 'code' => $b->theatre->code] : null,
             'surgeon'          => $b->surgeon ? ['id' => $b->surgeon->id, 'name' => $b->surgeon->name, 'code' => $b->surgeon->code] : null,
             'icu_bed'          => $b->icuBed ? ['id' => $b->icuBed->id, 'name' => $b->icuBed->name, 'code' => $b->icuBed->code] : null,
-            'recipient'        => $b->recipient ? ['id' => $b->recipient->id, 'name' => $b->recipient->name] : null,
+            'recipient'        => $b->recipient ? [
+                'id'   => $b->recipient->id,
+                'name' => (int) $b->recipient->preferred_hospital_id === (int) $b->hospital_id
+                    ? $b->recipient->name : ($b->recipient->unique_id ?: "REC-{$b->recipient->id}"),
+            ] : null,
             'organ'            => $b->organ ? ['id' => $b->organ->id, 'reference' => $b->organ->reference, 'organ_type' => $b->organ->organ_type] : null,
             'case_approval_id' => $b->case_approval_id,
             'notes'            => $b->notes,

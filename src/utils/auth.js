@@ -590,11 +590,11 @@ export const softDeleteUser = async (userId, category, detailedReason, adminId) 
 };
 
 // Submit an appeal (API)
-export const submitAppeal = async (userId, explanation, evidence = {}, originalAction = 'ban') => {
+export const submitAppeal = async (userId, explanation, evidence = {}, originalAction = 'ban', appealToken = null) => {
   if (!explanation || !explanation.trim()) {
     throw new Error('Appeal explanation is required');
   }
-  return await API.submitAppealViaAPI(userId, explanation, originalAction);
+  return await API.submitAppealViaAPI(explanation, originalAction, appealToken);
 };
 
 // Get all appeals (API)
@@ -633,65 +633,9 @@ export const reviewAppeal = async (appealId, decision, notes, reviewAdminId) => 
   return await API.reviewAppealViaAPI(appealId, decision, notes);
 };
 
-// LEGACY STUB — kept so old code referencing it doesn't crash
-const _reviewAppealOld = (appealId, decision, notes, reviewAdminId) => {
-  // If appeal is approved (reversed), remove ban/deletion
-  if (decision === 'reverse') {
-    createNotification(
-      appealId,
-      'appeal_status',
-      '✅ Appeal Approved',
-      'Your appeal has been approved. Your account has been reinstated.',
-      { appealId, decision: 'reverse' }
-    );
-
-    logUserAction(appeal.userId, 'ban_reversed', `Appeal approved and ban reversed`, {
-      appealId,
-      reviewAdminId
-    });
-  } else if (decision === 'uphold') {
-    createNotification(
-      appeal.userId,
-      'appeal_status',
-      '❌ Appeal Denied',
-      `Your appeal has been denied. Original action upheld: ${notes}`,
-      { appealId, decision: 'uphold' }
-    );
-
-    logUserAction(appeal.userId, 'appeal_denied', `Appeal denied - original action upheld`, {
-      appealId,
-      reviewAdminId
-    });
-  } else {
-    createNotification(
-      appeal.userId,
-      'appeal_status',
-      '⚙️ Appeal Modified',
-      `Your appeal has been reviewed and a modified action applied: ${notes}`,
-      { appealId, decision: 'modify' }
-    );
-
-    logUserAction(appeal.userId, 'appeal_modified', `Appeal reviewed and action modified`, {
-      appealId,
-      reviewAdminId
-    });
-  }
-
-  localStorage.setItem('odcat_appeals', JSON.stringify(appeals));
-  return true;
-};
-
 // User self-delete account (API)
 export const userSelfDeleteAccount = async (userId, reason = '') => {
   return await API.deleteSelfViaAPI(reason || 'User requested account deletion');
-};
-
-// Check if deleted account can be recovered (based on user object from API)
-export const canRecoverDeletedAccount = (userId) => {
-  const stored = localStorage.getItem('odcat_current');
-  if (!stored) return false;
-  const user = JSON.parse(stored);
-  return user?.isDeleted && user?.recoveryDeadline && new Date(user.recoveryDeadline) > new Date();
 };
 
 // Restore a self-deleted account from the login screen. The user is not
@@ -702,7 +646,7 @@ export const restoreDeletedAccount = async (email, password) => {
   if (result.user) {
     localStorage.setItem('odcat_current', JSON.stringify(result.user));
   }
-  return result.user;
+  return result; // { user } or { requires_2fa, challenge_token, masked_email }
 };
 
 // Admin action: unban a user
@@ -1024,7 +968,7 @@ export const completeDonorRecipientRegistration = async (userId, payload) => {
   const hospitalId = payload.preferredHospitalId || payload.preferred_hospital_id;
   const common = {
     cnic:                     payload.cnic,
-    dob:                      payload.dob,
+    dob:                      (payload.dob || '').slice(0, 10),
     gender:                   payload.gender,
     blood_type:               payload.bloodType        || payload.blood_type,
     phone:                    payload.phone,
@@ -1095,11 +1039,10 @@ export const hospitalReviewCase = async (caseUserId, action, notes, hospitalId, 
 };
 
 // User resubmits case with new info / docs after info_requested
-export const resubmitCaseInfo = async (userId, additionalData, newDocuments) => {
-  const result = await API.updateUserViaAPI(userId, { ...additionalData, status: 'submitted' });
-  await uploadRegistrationDocuments(newDocuments);
-  return result;
-};
+// The same endpoint as the first submission: it checks and saves the clinical
+// fields. The account update used here before ignored every one of them.
+export const resubmitCaseInfo = (userId, additionalData, newDocuments) =>
+  completeDonorRecipientRegistration(userId, { ...additionalData, documents: newDocuments });
 
 // ===== ENHANCED HOSPITAL APPROVAL (with activity tracking) =====
 
@@ -1115,104 +1058,6 @@ export const requestAdditionalInfoWithActivity = async (id, message, adminId) =>
   return await requestAdditionalInfo(id, message);
 };
 
-// Password Reset Functions
-export const requestPasswordReset = (email) => {
-  const users = getAllUsersSync();
-  const user = users.find(u => u.email === email);
-
-  if (!user) {
-    throw new Error('Email address not found in our system.');
-  }
-
-  // Generate reset token (simple implementation)
-  const resetToken = 'reset_' + Date.now() + '_' + Math.random().toString(36).substr(2, 9);
-  const resetExpiry = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(); // 24 hour expiry
-
-  // Store reset token in localStorage
-  let resetTokens = JSON.parse(localStorage.getItem('odcat_reset_tokens') || '{}');
-  resetTokens[email] = {
-    token: resetToken,
-    expiry: resetExpiry,
-    createdAt: new Date().toISOString()
-  };
-  localStorage.setItem('odcat_reset_tokens', JSON.stringify(resetTokens));
-
-  // Log the action
-  logUserAction(user.id, 'password_reset_requested', `Password reset requested for email: ${email}`);
-
-  // Create notification
-  createNotification(user.id, 'account_alert', 'Password Reset Requested', `A password reset request was made for your account. If you did not request this, you can safely ignore this email.`);
-
-  return {
-    success: true,
-    message: `Password reset link has been sent to ${email}. The link will expire in 24 hours.`,
-    token: resetToken // For demo purposes - in production, this would be sent via email
-  };
-};
-
-export const validateResetToken = (email, token) => {
-  const resetTokens = JSON.parse(localStorage.getItem('odcat_reset_tokens') || '{}');
-  
-  if (!resetTokens[email]) {
-    throw new Error('No password reset request found for this email.');
-  }
-
-  const resetData = resetTokens[email];
-  
-  if (resetData.token !== token) {
-    throw new Error('Invalid reset token.');
-  }
-
-  if (new Date() > new Date(resetData.expiry)) {
-    // Remove expired token
-    delete resetTokens[email];
-    localStorage.setItem('odcat_reset_tokens', JSON.stringify(resetTokens));
-    throw new Error('Reset token has expired. Please request a new password reset.');
-  }
-
-  return true;
-};
-
-export const resetPassword = (email, token, newPassword) => {
-  // Validate token first
-  validateResetToken(email, token);
-
-  // Validate password strength
-  if (!newPassword || newPassword.length < 8) {
-    throw new Error('Password must be at least 8 characters long.');
-  }
-
-  // Update password in credentials
-  const users = getAllUsersSync();
-  const user = users.find(u => u.email === email);
-
-  if (!user) {
-    throw new Error('User not found.');
-  }
-
-  const creds = getCreds();
-  creds[email] = newPassword;
-  saveCreds(creds);
-
-  // Remove the used reset token
-  const resetTokens = JSON.parse(localStorage.getItem('odcat_reset_tokens') || '{}');
-  delete resetTokens[email];
-  localStorage.setItem('odcat_reset_tokens', JSON.stringify(resetTokens));
-
-  // Log the action
-  logUserAction(user.id, 'password_reset_completed', 'Password reset completed successfully');
-
-  // Create notification
-  createNotification(user.id, 'account_alert', 'Password Changed', 'Your account password was successfully reset. If you did not make this change, please contact support immediately.');
-
-  return {
-    success: true,
-    message: 'Your password has been successfully reset. You can now log in with your new password.'
-  };
-};
-
-// ===== EMPLOYEE MANAGEMENT =====
-
 export const getEmployees = async () => {
   try {
     const response = await API.getUsersViaAPI();
@@ -1226,7 +1071,7 @@ export const addEmployee = async (employeeData, adminId) => {
   return await API.createEmployeeViaAPI({
     name: employeeData.name,
     email: employeeData.email,
-    password: employeeData.password || 'Temp@1234',
+    password: employeeData.password,
     phone: employeeData.phone || '',
     role: employeeData.role || 'doctor',
     department: employeeData.department || null,
@@ -1241,7 +1086,7 @@ export const updateEmployee = async (employeeId, updates, adminId) => {
     role: updates.role,
     department: updates.department,
     specialization: updates.specialization,
-    linked_hospital_id: updates.hospitalId || updates.linked_hospital_id || null,
+    ...(updates.hospitalId ? { linked_hospital_id: updates.hospitalId } : {}),
   });
 };
 
@@ -1261,306 +1106,28 @@ export const toggleEmployeeStatus = async (employeeId, adminId) => {
   }
 };
 
-// ===== MULTI-ADMIN APPEAL SYSTEM =====
-
-export const submitMultiAdminAppeal = (userId, explanation, evidence = {}) => {
-  if (!explanation || !explanation.trim()) throw new Error('Appeal explanation is required');
-
-  const users = getAllUsersSync();
-  const user = users.find(u => u.id === userId);
-  if (!user || (!user.banned && !user.deleted)) throw new Error('User is not banned or deleted');
-
-  let appeals = getAppeals();
-  const pendingAppeal = appeals.find(a => a.userId === userId && a.status === 'pending');
-  if (pendingAppeal) throw new Error('You already have a pending appeal.');
-
-  const actionDate = user.banned ? new Date(user.banDetails.banDate) : new Date(user.deletionDetails.deletionDate);
-  const deadlineDate = new Date(actionDate.getTime() + 30 * 24 * 60 * 60 * 1000);
-  if (new Date() > deadlineDate) throw new Error('Appeal deadline has passed (30 days).');
-
-  // Find 3 admins to review (exclude original admin)
-  const originalAdminId = user.banned ? user.banDetails.adminId : user.deletionDetails.adminId;
-  const admins = users.filter(u =>
-    (u.role === 'super_admin' || u.role === 'admin') && !u.deleted && u.id !== originalAdminId
-  );
-
-  const reviewerIds = admins.slice(0, 3).map(a => a.id);
-
-  const appeal = {
-    id: 'multi-appeal-' + Date.now(),
-    userId,
-    explanation,
-    evidence,
-    submittedDate: new Date().toISOString(),
-    status: 'pending',
-    originalAction: user.banned ? 'ban' : 'delete',
-    originalCategory: user.banned ? user.banDetails.category : user.deletionDetails.category,
-    originalReason: user.banned ? user.banDetails.detailedReason : user.deletionDetails.detailedReason,
-    originalAdminId,
-    isMultiAdmin: true,
-    reviewerIds,
-    reviews: [],
-    adminResponseDeadline: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
-    finalDecision: null,
-  };
-
-  appeals.push(appeal);
-  localStorage.setItem('odcat_appeals', JSON.stringify(appeals));
-
-  reviewerIds.forEach(rid => {
-    createNotification(rid, 'appeal_assigned', 'New Appeal Assigned',
-      `A multi-admin appeal has been submitted by ${user.name}. Your review is required.`, { appealId: appeal.id });
-  });
-
-  createNotification(userId, 'appeal_status', 'Appeal Submitted',
-    'Your appeal has been sent to 3 administrators for review.', { appealId: appeal.id });
-
-  logUserAction(userId, 'multi_appeal_submitted', explanation, { appealId: appeal.id, reviewerIds });
-  return appeal;
-};
-
-export const reviewMultiAdminAppeal = (appealId, decision, notes, reviewAdminId) => {
-  if (!['approve', 'reject'].includes(decision)) throw new Error('Decision must be approve or reject');
-  if (!notes || !notes.trim()) throw new Error('Review notes are required');
-
-  let appeals = getAppeals();
-  const idx = appeals.findIndex(a => a.id === appealId);
-  if (idx === -1) throw new Error('Appeal not found');
-
-  const appeal = appeals[idx];
-  if (!appeal.isMultiAdmin) throw new Error('This is not a multi-admin appeal');
-  if (appeal.status !== 'pending') throw new Error('Appeal is no longer pending');
-  if (!appeal.reviewerIds.includes(reviewAdminId)) throw new Error('You are not assigned to review this appeal');
-  if (appeal.reviews.some(r => r.adminId === reviewAdminId)) throw new Error('You have already reviewed this appeal');
-
-  appeal.reviews.push({
-    adminId: reviewAdminId,
-    decision,
-    notes,
-    reviewDate: new Date().toISOString(),
-  });
-
-  // Check if all 3 or enough reviews are in (2 approvals = restored, else denied)
-  const approvals = appeal.reviews.filter(r => r.decision === 'approve').length;
-  const rejections = appeal.reviews.filter(r => r.decision === 'reject').length;
-  const totalReviewers = appeal.reviewerIds.length;
-
-  if (approvals >= 2) {
-    appeal.status = 'approved';
-    appeal.finalDecision = 'restored';
-
-    let users = getAllUsersSync();
-    const userIdx = users.findIndex(u => u.id === appeal.userId);
-    if (userIdx !== -1) {
-      users[userIdx].banned = false;
-      users[userIdx].deleted = false;
-      users[userIdx].status = 'approved';
-      users[userIdx].banDetails = null;
-      users[userIdx].deletionDetails = null;
-      saveUsers(users);
-    }
-
-    createNotification(appeal.userId, 'appeal_status', 'Appeal Approved',
-      'Your appeal was approved by majority vote (2+ admins). Your account has been restored.', { appealId });
-    addActivity('multi_appeal_approved', '✅', 'Multi-Admin Appeal Approved',
-      `Appeal for user approved by ${approvals}/${totalReviewers} admins`, reviewAdminId);
-  } else if (rejections >= 2 || appeal.reviews.length >= totalReviewers) {
-    appeal.status = 'denied';
-    appeal.finalDecision = 'permanently_banned';
-
-    createNotification(appeal.userId, 'appeal_status', 'Appeal Denied',
-      'Your appeal was denied by majority vote. The original action stands.', { appealId });
-    addActivity('multi_appeal_denied', '❌', 'Multi-Admin Appeal Denied',
-      `Appeal denied by ${rejections}/${totalReviewers} admins`, reviewAdminId);
-  }
-
-  appeals[idx] = appeal;
-  localStorage.setItem('odcat_appeals', JSON.stringify(appeals));
-
-  logUserAction(appeal.userId, 'multi_appeal_reviewed', `Admin voted: ${decision}`, {
-    appealId, reviewAdminId, decision, currentVotes: appeal.reviews.length
-  });
-
-  return appeal;
-};
-
-export const getMultiAdminAppeals = async () => {
-  const appeals = await getAppeals();
-  return appeals.filter(a => a.isMultiAdmin);
-};
-
-// ===== HOSPITAL CASE APPEAL SYSTEM =====
-
-export const submitHospitalCaseAppeal = (caseUserId, appealText) => {
-  const users = getAllUsersSync();
-  const caseUser = users.find(u => u.id === caseUserId);
-
-  if (!caseUser) {
-    throw new Error('User not found');
-  }
-
-  if (caseUser.status !== 'rejected') {
-    throw new Error('User case is not rejected');
-  }
-
-  if (!caseUser.preferredHospitalId) {
-    throw new Error('No hospital assigned to this case');
-  }
-
-  // Check for existing pending appeal
-  const appeals = JSON.parse(localStorage.getItem('odcat_case_appeals') || '[]');
-  const existingAppeal = appeals.find(a => a.caseUserId === caseUserId && a.status === 'pending');
-  if (existingAppeal) {
-    throw new Error('An appeal is already pending for this case');
-  }
-
-  // Check 7-day deadline
-  if (caseUser.hospitalReviewDate) {
-    const reviewDate = new Date(caseUser.hospitalReviewDate);
-    const deadline = new Date(reviewDate.getTime() + 7 * 24 * 60 * 60 * 1000);
-    if (new Date() > deadline) {
-      throw new Error('Appeal deadline has passed (7 days from rejection)');
-    }
-  }
-
-  const hospital = users.find(u => u.id === caseUser.preferredHospitalId);
-
-  const newAppeal = {
-    id: 'case-appeal-' + Date.now(),
-    caseUserId,
-    caseUserName: caseUser.name,
-    caseUserRole: caseUser.role,
-    hospitalId: caseUser.preferredHospitalId,
-    hospitalName: hospital?.hospitalName || hospital?.name || 'Unknown Hospital',
-    appealText,
-    submittedDate: new Date().toISOString(),
-    status: 'pending',
-    hospitalReviewNotes: null,
-    hospitalReviewDate: null,
-    hospitalReviewedBy: null,
-    deadline: new Date(new Date(caseUser.hospitalReviewDate).getTime() + 7 * 24 * 60 * 60 * 1000).toISOString(),
-  };
-
-  appeals.push(newAppeal);
-  localStorage.setItem('odcat_case_appeals', JSON.stringify(appeals));
-
-  // Update user status
-  const idx = users.findIndex(u => u.id === caseUserId);
-  if (idx !== -1) {
-    users[idx].caseAppealSubmitted = true;
-    users[idx].caseAppealDate = new Date().toISOString();
-    saveUsers(users);
-  }
-
-  // Notify hospital
-  createNotification(caseUser.preferredHospitalId, 'case_appeal', 'Case Appeal Submitted', `${caseUser.name} has appealed their rejected case`, { appealId: newAppeal.id });
-
-  // Notify user
-  createNotification(caseUserId, 'case_appeal', 'Appeal Submitted', 'Your case appeal has been submitted to the hospital for review', { appealId: newAppeal.id });
-
-  addActivity('case_appeal_submitted', '📋', 'Case Appeal Submitted', `${caseUser.name} appealed their rejected case to ${hospital?.hospitalName || 'hospital'}`, caseUserId);
-};
-
-export const getHospitalCaseAppeals = (hospitalId) => {
-  const appeals = JSON.parse(localStorage.getItem('odcat_case_appeals') || '[]');
-  return appeals.filter(a => a.hospitalId === hospitalId);
-};
-
-export const getUserCaseAppeals = (caseUserId) => {
-  const appeals = JSON.parse(localStorage.getItem('odcat_case_appeals') || '[]');
-  return appeals.filter(a => a.caseUserId === caseUserId);
-};
-
-export const reviewHospitalCaseAppeal = (appealId, decision, notes, reviewingHospitalUserId) => {
-  const appeals = JSON.parse(localStorage.getItem('odcat_case_appeals') || '[]');
-  const appealIdx = appeals.findIndex(a => a.id === appealId);
-
-  if (appealIdx === -1) {
-    throw new Error('Appeal not found');
-  }
-
-  const appeal = appeals[appealIdx];
-  const users = getAllUsersSync();
-  const caseUserIdx = users.findIndex(u => u.id === appeal.caseUserId);
-
-  if (caseUserIdx === -1) {
-    throw new Error('Case user not found');
-  }
-
-  const caseUser = users[caseUserIdx];
-
-  if (decision === 'approved') {
-    // Re-open case for review
-    users[caseUserIdx].status = 'submitted';
-    users[caseUserIdx].caseStatus = 'submitted';
-    users[caseUserIdx].verificationStatus = 'submitted';
-    users[caseUserIdx].hospitalReviewNotes = null;
-    users[caseUserIdx].hospitalReviewedBy = null;
-    users[caseUserIdx].hospitalReviewDate = null;
-  } else if (decision === 'rejected') {
-    // Case stays rejected, mark that appeal was rejected
-    users[caseUserIdx].caseAppealRejected = true;
-  }
-
-  // Update appeal record
-  appeals[appealIdx].status = decision === 'approved' ? 'approved' : 'rejected';
-  appeals[appealIdx].hospitalReviewDate = new Date().toISOString();
-  appeals[appealIdx].hospitalReviewedBy = reviewingHospitalUserId;
-  appeals[appealIdx].hospitalReviewNotes = notes;
-
-  localStorage.setItem('odcat_case_appeals', JSON.stringify(appeals));
-  saveUsers(users);
-
-  // Notify user
-  const hospital = users.find(u => u.id === appeal.hospitalId);
-  if (decision === 'approved') {
-    createNotification(appeal.caseUserId, 'case_appeal', 'Appeal Approved', 'Your case appeal has been approved. Your case is now reopened for review.', { appealId });
-  } else {
-    createNotification(appeal.caseUserId, 'case_appeal', 'Appeal Rejected', `Your case appeal has been reviewed and rejected. ${notes ? 'Reason: ' + notes : ''}`, { appealId });
-  }
-
-  addActivity('case_appeal_reviewed', '⚖️', 'Case Appeal Reviewed', `Appeal for ${caseUser.name} was ${decision === 'approved' ? 'approved' : 'rejected'} by ${hospital?.hospitalName || 'hospital'}`, reviewingHospitalUserId);
-};
-
 // ===== DATA ENTRY FUNCTIONS =====
 
-export const addDonorRecord = async (donorData, operatorId) => {
-  const email = donorData.email || `donor-${Date.now()}@odcat.local`;
-  const response = await API.registerViaAPI(
-    donorData.name, email, 'Temp@1234', 'donor', donorData.phone || ''
-  );
-  const newUser = response.user;
-  if (newUser?.id && (donorData.bloodType || donorData.pledgedOrgans)) {
-    await API.updateUserViaAPI(newUser.id, {
-      bloodType: donorData.bloodType,
-      pledgedOrgans: donorData.pledgedOrgans || [],
-      age: donorData.age ? parseInt(donorData.age) : null,
-      gender: donorData.gender,
-      address: donorData.address,
-      medicalHistory: donorData.medicalHistory,
-    });
-  }
-  return newUser;
-};
+// Leave out what was not filled in; the server says what is required.
+const patientFields = (role, f) => Object.fromEntries(Object.entries({
+  name: f.name?.trim(),
+  phone: f.phone,
+  dob: (f.dob || '').slice(0, 10),
+  age: f.age ? parseInt(f.age, 10) : '',
+  gender: f.gender,
+  address: f.address,
+  medical_history: f.medicalHistory,
+  blood_type: f.bloodType,
+  ...(role === 'donor'
+    ? { pledged_organs: f.pledgedOrgans?.length ? f.pledgedOrgans : '' }
+    : { organ_needed: f.organNeeded, diagnosis: f.diagnosis }),
+}).filter(([, v]) => v !== '' && v !== null && v !== undefined));
 
-export const addRecipientRecord = async (recipientData, operatorId) => {
-  const email = recipientData.email || `recipient-${Date.now()}@odcat.local`;
-  const response = await API.registerViaAPI(
-    recipientData.name, email, 'Temp@1234', 'recipient', recipientData.phone || ''
-  );
-  const newUser = response.user;
-  if (newUser?.id) {
-    await API.updateUserViaAPI(newUser.id, {
-      organNeeded: recipientData.organNeeded,
-      diagnosis: recipientData.diagnosis,
-      urgencyScore: recipientData.urgencyScore ? parseFloat(recipientData.urgencyScore) : null,
-      comorbidity: recipientData.comorbidityScore ? parseFloat(recipientData.comorbidityScore) : null,
-      bloodType: recipientData.bloodType,
-      age: recipientData.age ? parseInt(recipientData.age) : null,
-      gender: recipientData.gender,
-      address: recipientData.address,
-      medicalHistory: recipientData.medicalHistory,
-    });
-  }
-  return newUser;
-};
+export const addPatientRecord = (role, form) =>
+  API.createPatientRecord({ role, ...(form.email ? { email: form.email.trim() } : {}), ...patientFields(role, form) });
+
+export const editPatientRecord = (id, role, form) => API.updatePatientRecord(id, {
+  // Fields the operator emptied on purpose are cleared.
+  phone: null, address: null, medical_history: null, ...(role === 'recipient' ? { diagnosis: null } : {}),
+  ...patientFields(role, form),
+});

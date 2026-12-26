@@ -10,6 +10,8 @@ use App\Models\RecipientProfile;
 use App\Models\User;
 use App\Rules\StrongPassword;
 use App\Services\ActivityLogger;
+use App\Support\AccountStatus;
+use App\Support\CaseScope;
 use Illuminate\Http\Request;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Validation\Rule;
@@ -210,7 +212,8 @@ class UserController extends Controller
         $data = $request->validate([
             'name' => ['sometimes', 'string', 'max:60', ...$this->ifChanged($request, 'name', $user->name, new PersonName)],
             'phone' => ['sometimes', 'nullable', 'string', 'max:30', new \App\Rules\ValidPhone],
-            'status' => ['sometimes', Rule::in(['pending', 'approved', 'info_requested', 'registered', 'submitted', 'rejected', 'banned', 'warned'])],
+            // Bans and deletions have their own actions, which record who and why.
+            'status' => ['sometimes', Rule::in(['pending', 'approved', 'info_requested', 'registered', 'submitted', 'rejected'])],
             'role' => ['sometimes', Rule::in(['super_admin', 'admin', 'hospital', 'doctor', 'data_entry', 'auditor', 'donor', 'recipient'])],
             'linked_hospital_id' => ['sometimes', 'nullable', 'integer', 'exists:users,id'],
             'department' => ['sometimes', 'nullable', 'string', 'max:100', ...$this->ifChanged($request, 'department', $user->department, MeaningfulText::label())],
@@ -230,8 +233,12 @@ class UserController extends Controller
             'contactPerson'       => ['sometimes', 'nullable', 'string', 'max:120', ...$this->ifChanged($request, 'contactPerson', $user->hospitalProfile?->contact_person, new PersonName)],
             'city'                => ['sometimes', 'nullable', 'string', 'max:80', ...$this->ifChanged($request, 'city', $user->hospitalProfile?->city, MeaningfulText::label())],
 
-            // Or as nested object — both work
+            // Or as nested object — both work. The two numbers were missing here,
+            // so a hospital that signed up with Google sent them and they were
+            // silently dropped.
             'hospital_profile'    => ['sometimes', 'array'],
+            'hospital_profile.registration_number' => ['sometimes', 'nullable', 'string', 'min:5', 'max:50'],
+            'hospital_profile.license_number'      => ['sometimes', 'nullable', 'string', 'min:5', 'max:50', 'different:hospital_profile.registration_number'],
             'hospital_profile.hospital_name'    => ['sometimes', 'nullable', 'string', 'max:191', ...$this->ifChanged($request, 'hospital_profile.hospital_name', $user->hospitalProfile?->hospital_name, MeaningfulText::label())],
             'hospital_profile.hospital_address' => ['sometimes', 'nullable', 'string', 'max:500', ...$this->ifChanged($request, 'hospital_profile.hospital_address', $user->hospitalProfile?->hospital_address, MeaningfulText::freeText())],
             'hospital_profile.contact_person'   => ['sometimes', 'nullable', 'string', 'max:191', ...$this->ifChanged($request, 'hospital_profile.contact_person', $user->hospitalProfile?->contact_person, new PersonName)],
@@ -241,7 +248,8 @@ class UserController extends Controller
             'donationConsent'    => ['sometimes', 'boolean'],
             'donationWillingness'=> ['sometimes', 'string', 'max:20'],
             'familyNotified'     => ['sometimes', 'boolean'],
-            'pledgedOrgans'      => ['sometimes', 'array'],
+            'pledgedOrgans'      => ['sometimes', 'array', 'max:20'],
+            'pledgedOrgans.*'    => ['string', 'max:40'],
             'donationType'       => ['sometimes', Rule::in(['deceased', 'living', 'both'])],
             'familyInformed'     => ['sometimes', 'boolean'],
             'nextOfKin'          => ['sometimes', 'nullable', 'string', 'max:191', ...$this->ifChanged($request, 'nextOfKin', $user->donorProfile?->next_of_kin, new PersonName)],
@@ -274,7 +282,22 @@ class UserController extends Controller
         //      the same hospital scoping that ban/delete/restore use.
         $actor = $request->user();
 
+        // Forms send every field back, so an unchanged value is not a change.
+        foreach (['role', 'linked_hospital_id'] as $f) {
+            if (array_key_exists($f, $data) && (string) $data[$f] === (string) $user->{$f}) unset($data[$f]);
+        }
+
+        // A hospital already chooses freely between these three when it adds an
+        // employee, so it may also move its own employee between them.
+        $staffRoles = ['doctor', 'data_entry', 'auditor'];
+        $ownStaffMove = isset($data['role'])
+            && in_array($data['role'], $staffRoles, true) && in_array($user->role, $staffRoles, true)
+            && in_array($actor->role, ['hospital', 'admin'], true)
+            && CaseScope::hospitalIdFor($actor) !== null
+            && CaseScope::hospitalIdFor($actor) === (int) $user->linked_hospital_id;
+
         foreach (['role', 'linked_hospital_id'] as $privilegedField) {
+            if ($privilegedField === 'role' && $ownStaffMove) continue;
             if (array_key_exists($privilegedField, $data) && $actor->role !== 'super_admin') {
                 return response()->json([
                     'message' => 'Only the super admin can change a user\'s role or hospital assignment.',
@@ -302,12 +325,39 @@ class UserController extends Controller
         // 'submitted'. That is the only value allowed, and only from a state
         // that has not already been decided.
         if (array_key_exists('status', $data) && $actor->id === $user->id && $actor->role !== 'super_admin') {
-            $resubmittableFrom = ['pending', 'info_requested', 'registered', 'rejected', 'submitted'];
+            $resubmittableFrom = ['pending', 'info_requested', 'rejected', 'submitted'];
 
             if ($data['status'] !== 'submitted' || !in_array($user->status, $resubmittableFrom, true)) {
                 return response()->json([
                     'message' => 'You cannot set your own account status. Submitting your case for review is the only change you can make here; approval is decided by your hospital.',
                 ], 403);
+            }
+        }
+
+        // Somebody else's status: a clinical decision for a patient, a network
+        // decision for a hospital, and meaningless for staff.
+        if (array_key_exists('status', $data)) {
+            $isPatient = in_array($user->role, ['donor', 'recipient'], true);
+            if ($actor->id !== $user->id) {
+                $denied = match (true) {
+                    $user->banned || $user->is_deleted => 'This account is banned or deleted. Lift that first.',
+                    $isPatient => CaseScope::denyReview($actor, $user),
+                    $actor->role !== 'super_admin' => 'You cannot change the status of this account.',
+                    default => null,
+                };
+                if ($denied) return response()->json(['message' => $denied], 403);
+            }
+            // The hospital review list has no "submitted"; a hospital that sends
+            // its registration again goes back to waiting for review.
+            if ($user->role === 'hospital' && $data['status'] === 'submitted') $data['status'] = 'pending';
+
+            if ($isPatient && in_array($data['status'], ['approved', 'rejected', 'submitted', 'info_requested'], true)) {
+                $case = $data['status'] === 'info_requested' ? 'submitted' : $data['status'];
+                $profile = $user->role === 'donor' ? $user->donorProfile() : $user->recipientProfile();
+                $profile->update([
+                    'case_status' => $case,
+                    'verification_status' => $data['status'] === 'info_requested' ? 'under_review' : $data['status'],
+                ]);
             }
         }
 
@@ -331,8 +381,22 @@ class UserController extends Controller
             if (!$hp->exists && empty($hpData['hospital_name'])) {
                 $hpData['hospital_name'] = $user->name ?: 'Unnamed Hospital';
             }
+            foreach (['registration_number' => 'registration number', 'license_number' => 'licence number'] as $field => $label) {
+                if (isset($hpData[$field])) $hpData[$field] = strtoupper(trim($hpData[$field]));
+                $value = $hpData[$field] ?? $hp->{$field};
+                $error = match (true) {
+                    empty($value) => "Please enter the hospital's {$label}.",
+                    \App\Models\HospitalProfile::where($field, $value)->where('user_id', '!=', $user->id)->exists() => "Another hospital is already registered with this {$label}.",
+                    default => null,
+                };
+                if ($error) return response()->json(['message' => $error, 'errors' => [$field => [$error]]], 422);
+                if (array_key_exists($field, $hpData)) $hpData[$field] = $value;
+            }
             $hp->fill($hpData);
             $hp->save();
+            // The Google sign-up form is finished here; without this the hospital
+            // was sent back to it at every sign-in.
+            if (!$user->registration_complete) $user->update(['registration_complete' => true]);
             // Bust the cached hospital list so super admin sees the updated info immediately
             \Illuminate\Support\Facades\Cache::forget('hospitals:overview:v1');
         }
@@ -410,6 +474,7 @@ class UserController extends Controller
 
         if (!empty($userData)) {
             $user->update($userData);
+            if (isset($userData['role'])) $user->syncRoles([$userData['role']]);
         }
         ActivityLogger::logAction($user->id, 'user_updated', 'User profile updated', $data, $request->user()->id);
 
@@ -441,9 +506,12 @@ class UserController extends Controller
     {
         $data = $request->validate([
             'reason' => ['required', 'string', 'min:10', MeaningfulText::freeText()],
-            'category' => ['required', 'string'],
+            'category' => ['required', 'string', 'max:60'],
         ]);
 
+        if ($user->is_deleted) {
+            return response()->json(['message' => 'This account is already deleted.'], 422);
+        }
         if ($request->user()->id === $user->id) {
             return response()->json(['message' => 'You cannot delete your own account from here. Use Account Settings.'], 403);
         }
@@ -472,6 +540,7 @@ class UserController extends Controller
             'is_deleted' => true,
             'status' => 'deleted',
             'deletion_details' => [
+                'previous_status' => AccountStatus::underlying($user),
                 'category' => $data['category'],
                 'reason' => $data['reason'],
                 'admin_id' => $request->user()->id,
@@ -481,6 +550,7 @@ class UserController extends Controller
             'recovery_deadline' => now()->addDays(30),
         ]);
         $user->tokens()->delete();
+        \App\Support\DataCache::bump();
 
         ActivityLogger::logAction($user->id, 'delete', $data['reason'], $data, $request->user()->id);
         ActivityLogger::logActivity('user_deleted', 'User deleted', $user->name.' was deleted', [
@@ -500,11 +570,11 @@ class UserController extends Controller
     public function ban(Request $request, User $user): JsonResponse
     {
         $data = $request->validate([
-            'category' => ['required', 'string'],
-            'category_label' => ['nullable', 'string'],
+            'category' => ['required', 'string', 'max:60'],
+            'category_label' => ['nullable', 'string', 'max:120'],
             'detailed_reason' => ['required', 'string', 'min:10', MeaningfulText::freeText()],
             'ban_type' => ['required', Rule::in(['warning', 'temporary', 'permanent'])],
-            'duration' => ['nullable', 'integer', 'min:1'], // days for temporary
+            'duration' => ['nullable', 'required_if:ban_type,temporary', 'integer', 'min:1', 'max:3650'], // days for temporary
         ]);
 
         if ($request->user()->id === $user->id) {
@@ -534,25 +604,34 @@ class UserController extends Controller
             ? now()->addDays((int)$data['duration'])
             : null;
 
+        // A warning is a message, not a sanction: it used to change the account's
+        // status, which quietly took a waiting patient off the matching list.
+        $warning = $data['ban_type'] === 'warning';
+        if ($warning && $user->banned) {
+            return response()->json(['message' => 'This account is already banned.'], 422);
+        }
+        $previous = AccountStatus::underlying($user);
         $user->update([
-            'banned' => $data['ban_type'] !== 'warning',
-            'status' => $data['ban_type'] === 'warning' ? 'warned' : 'banned',
+            'banned' => !$warning,
+            'status' => $warning ? ($user->is_deleted ? 'deleted' : $previous) : 'banned',
             'ban_details' => array_merge($data, [
+                'previous_status' => $previous,
                 'ban_date' => now()->toIso8601String(),
                 'admin_id' => $request->user()->id,
                 'expiry_date' => optional($expiry)->toIso8601String(),
             ]),
         ]);
-        $user->tokens()->delete();
+        if (!$warning) $user->tokens()->delete();
+        \App\Support\DataCache::bump();
 
-        ActivityLogger::logAction($user->id, 'ban', $data['detailed_reason'], $data, $request->user()->id);
+        ActivityLogger::logAction($user->id, $warning ? 'warning' : 'ban', $data['detailed_reason'], $data, $request->user()->id);
         $actor = $request->user();
         $scopeHospital = $user->linked_hospital_id ?? $user->preferred_hospital_id ?? ($actor->role === 'hospital' ? $actor->id : $actor->linked_hospital_id);
         if ($scopeHospital) {
             ActivityLogger::logActivity(
                 $data['ban_type'] === 'warning' ? 'user_warned' : 'user_banned',
                 ($data['ban_type'] === 'warning' ? 'User warned' : 'User banned'),
-                "{$actor->name} {$data['ban_type']}d {$user->name}: {$data['detailed_reason']}",
+                $actor->name.($warning ? ' warned ' : ' banned ').$user->name.": {$data['detailed_reason']}",
                 ['actor_id' => $actor->id, 'user_id' => $user->id, 'scope_hospital_id' => $scopeHospital, 'metadata' => $data]
             );
         }
@@ -576,7 +655,10 @@ class UserController extends Controller
         $authError = $this->checkUserActionPermission($actor, $user, 'unban');
         if ($authError) return response()->json(['message' => $authError], 403);
 
-        $user->update(['banned' => false, 'status' => 'approved', 'ban_details' => null]);
+        if (!$user->banned && $user->status !== 'warned') {
+            return response()->json(['message' => 'This account is not currently banned.'], 422);
+        }
+        AccountStatus::liftBan($user);
         ActivityLogger::logAction($user->id, 'ban_reversed', 'Ban reversed by admin', [], $actor->id);
         $scopeHospital = $user->linked_hospital_id ?? $user->preferred_hospital_id ?? ($actor->role === 'hospital' ? $actor->id : $actor->linked_hospital_id);
         if ($scopeHospital) {
@@ -609,12 +691,7 @@ class UserController extends Controller
             return response()->json(['message' => 'This account is not currently deleted.'], 422);
         }
 
-        $user->update([
-            'is_deleted'        => false,
-            'status'            => 'approved',
-            'deletion_details'  => null,
-            'recovery_deadline' => null,
-        ]);
+        AccountStatus::liftDeletion($user);
 
         ActivityLogger::logAction($user->id, 'account_restored', 'Account restored by admin', [], $actor->id);
         $scopeHospital = $user->linked_hospital_id ?? $user->preferred_hospital_id ?? ($actor->role === 'hospital' ? $actor->id : $actor->linked_hospital_id);
@@ -695,10 +772,10 @@ class UserController extends Controller
         if ($user->recovery_deadline && $user->recovery_deadline->isPast()) {
             return response()->json(['message' => 'Recovery window expired.'], 410);
         }
-        $user->update([
-            'is_deleted' => false, 'status' => 'approved',
-            'deletion_details' => null, 'recovery_deadline' => null,
-        ]);
+        if (!AccountStatus::selfDeleted($user)) {
+            return response()->json(['message' => 'This account was deleted by an administrator. Please submit an appeal.'], 403);
+        }
+        AccountStatus::liftDeletion($user);
         ActivityLogger::logAction($user->id, 'account_restored', 'User restored their deleted account');
         return response()->json(['message' => 'Account restored.', 'user' => app(AuthController::class)->userResource($user)]);
     }
@@ -723,22 +800,23 @@ class UserController extends Controller
         }
         // Only the user's OWN self-deletion can be reversed here. Admin deletions go
         // through the appeal flow (a different admin must review).
-        $isSelfDelete = !empty(optional($user->deletion_details)['is_self_delete'])
-            || (optional($user->deletion_details)['admin_id'] ?? null) === $user->id;
-        if (!$isSelfDelete) {
+        if (!AccountStatus::selfDeleted($user)) {
             return response()->json(['message' => 'This account was deleted by an administrator and cannot be self-restored. Please submit an appeal.'], 403);
         }
         if ($user->recovery_deadline && $user->recovery_deadline->isPast()) {
             return response()->json(['message' => 'The 30-day recovery window has expired. This account can no longer be restored.'], 410);
         }
 
-        $user->update([
-            'is_deleted'        => false,
-            'status'            => 'approved',
-            'deletion_details'  => null,
-            'recovery_deadline' => null,
-        ]);
+        AccountStatus::liftDeletion($user);
         ActivityLogger::logAction($user->id, 'account_restored', 'User restored their self-deleted account from login');
+
+        // Same steps as any other sign-in: a ban still blocks, and an account
+        // with two-factor on still needs its emailed code.
+        if ($blocked = AccountStatus::blocked($user)) return $blocked;
+        if ($user->two_factor_enabled) {
+            return response()->json(['message' => 'Account restored. Enter the code we emailed you to sign in.']
+                + \App\Http\Controllers\Auth\TwoFactorController::issueLoginChallenge($user));
+        }
 
         $token = $user->createToken('auth_token')->plainTextToken;
 
@@ -760,17 +838,22 @@ class UserController extends Controller
             'confirmation' => ['required', 'in:DELETE'],
         ]);
         $user = $request->user();
+        if ($user->isSuperAdmin()) {
+            return response()->json(['message' => 'The super admin account cannot be deleted; the network would have no supervisor.'], 403);
+        }
         $user->update([
             'is_deleted' => true,
             'status' => 'deleted',
             'recovery_deadline' => now()->addDays(30),
             'deletion_details' => [
+                'previous_status' => AccountStatus::underlying($user),
                 'reason' => $data['reason'],
                 'is_self_delete' => true,
                 'deletion_date' => now()->toIso8601String(),
                 'recovery_deadline' => now()->addDays(30)->toIso8601String(),
             ],
         ]);
+        $user->tokens()->delete(); // signed out everywhere
         ActivityLogger::logAction($user->id, 'user_self_deleted', $data['reason']);
         return response()->json(['message' => 'Account marked for deletion. You have 30 days to restore.']);
     }

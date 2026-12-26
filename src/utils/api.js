@@ -160,11 +160,46 @@ export const verifyTwoFactorLoginCode = async (challengeToken, code) => {
     body: JSON.stringify({ challenge_token: challengeToken, code }),
   });
   const data = await response.json();
-  if (!response.ok) throw new Error(data.message || 'Verification failed');
+  if (!response.ok) throw Object.assign(new Error(data.message || 'Verification failed'), data);
   localStorage.setItem('odcat_token', data.token);
   localStorage.setItem('odcat_user', JSON.stringify(data.user));
   return data;
 };
+
+// ---- Google sign-in ----
+// Google sends the browser back with a one-time code, not a token. Swapping it
+// needs the random value this tab made before leaving, so a link sent by
+// somebody else cannot sign a visitor in to the wrong account.
+const GOOGLE_NONCE = 'odcat_google_nonce';
+
+export const newGoogleNonce = () => {
+  const nonce = Array.from(crypto.getRandomValues(new Uint8Array(32)), b => b.toString(16).padStart(2, '0')).join('');
+  sessionStorage.setItem(GOOGLE_NONCE, nonce);
+  return nonce;
+};
+
+export const exchangeGoogleCode = async (code, restore = false) => {
+  const nonce = sessionStorage.getItem(GOOGLE_NONCE);
+  if (!nonce) throw new Error('Please start Google sign-in again from this page.');
+  const data = await postJsonNoAuth('/oauth/google/exchange', { code, nonce, ...(restore ? { restore: true } : {}) });
+  sessionStorage.removeItem(GOOGLE_NONCE);
+  if (data.token) {
+    localStorage.setItem('odcat_token', data.token);
+    localStorage.setItem('odcat_user', JSON.stringify(data.user));
+    localStorage.setItem('odcat_current', JSON.stringify(data.user));
+  }
+  return data;
+};
+
+// ---- Patients entered by hospital staff ----
+const sendPatientRecord = async (path, method, body) => {
+  const r = await fetch(`${API_BASE}${path}`, { method, headers: getHeaders(true), body: JSON.stringify(body) });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.message || 'The record could not be saved.');
+  return data.user;
+};
+export const createPatientRecord = (body) => sendPatientRecord('/patient-records', 'POST', body);
+export const updatePatientRecord = (id, body) => sendPatientRecord(`/patient-records/${id}`, 'PATCH', body);
 
 export const resendTwoFactorLoginCode = async (challengeToken) => {
   const response = await fetch(`${API_BASE}/2fa/email/resend`, {
@@ -690,7 +725,7 @@ export const restoreSelfPublicViaAPI = async (email, password) => {
     body: JSON.stringify({ email, password }),
   });
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(data.message || 'Account restoration failed');
+  if (!response.ok) throw Object.assign(new Error(data.message || 'Account restoration failed'), data);
   if (data.token) {
     localStorage.setItem('odcat_token', data.token);
     localStorage.setItem('odcat_user', JSON.stringify(data.user));
@@ -707,14 +742,13 @@ export const getAppealsViaAPI = async () => {
   return await response.json();
 };
 
-export const submitAppealViaAPI = async (userId, explanation, originalAction = 'ban') => {
-  // Banned/deleted users can't log in, so they hit the public endpoint (no Authorization header).
-  const token = localStorage.getItem('odcat_token');
-  const endpoint = token ? `${API_BASE}/appeals` : `${API_BASE}/appeals/public`;
-  const response = await fetch(endpoint, {
+export const submitAppealViaAPI = async (explanation, originalAction = 'ban', appealToken = null) => {
+  // Banned and deleted people can't sign in; the token from their refused
+  // sign-in shows who they are. Everyone else appeals for themselves.
+  const response = await fetch(`${API_BASE}/appeals${appealToken ? '/public' : ''}`, {
     method: 'POST',
-    headers: token ? getHeaders(true) : getHeaders(false),
-    body: JSON.stringify({ user_id: userId, explanation, original_action: originalAction }),
+    headers: getHeaders(!appealToken),
+    body: JSON.stringify({ explanation, original_action: originalAction, ...(appealToken ? { appeal_token: appealToken } : {}) }),
   });
   if (!response.ok) {
     const err = await response.json().catch(() => ({}));
@@ -1447,6 +1481,8 @@ export default {
   resendVerificationViaAPI,
   sendPasswordResetLinkViaAPI,
   verifyResetCodeViaAPI,
+  createPatientRecord,
+  updatePatientRecord,
   resetPasswordViaAPI,
   getUsersViaAPI,
   getUserViaAPI,

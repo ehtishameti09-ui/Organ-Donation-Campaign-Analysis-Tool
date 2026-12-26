@@ -55,10 +55,20 @@ class GoogleAuthTest extends TestCase
         Socialite::shouldReceive('driver')->with('google')->andReturn($provider);
     }
 
+    private const NONCE = 'browser-nonce-0123456789';
+
+    /** What the page does with the one-time code in the address. */
+    private function exchange($redirect, array $extra = [])
+    {
+        parse_str((string) parse_url($redirect->headers->get('Location'), PHP_URL_QUERY), $q);
+
+        return $this->postJson('/api/oauth/google/exchange', $extra + ['code' => $q['google_code'] ?? str_repeat('x', 64), 'nonce' => self::NONCE]);
+    }
+
     private function state(string $intent, ?string $role): string
     {
         return Crypt::encryptString(json_encode([
-            'intent' => $intent, 'role' => $role, 'iat' => now()->timestamp,
+            'intent' => $intent, 'role' => $role, 'nonce' => self::NONCE, 'iat' => now()->timestamp,
         ]));
     }
 
@@ -133,8 +143,8 @@ class GoogleAuthTest extends TestCase
     {
         $this->fakeGoogleUser('g-4', 'setupflag@gmail.com');
 
-        $this->hitCallback('signup', 'donor')
-            ->assertRedirectContains('setup=1');
+        $this->exchange($this->hitCallback('signup', 'donor'))
+            ->assertOk()->assertJsonPath('setup', true);
     }
 
     // -------------------------------------------------------------------- login
@@ -153,7 +163,10 @@ class GoogleAuthTest extends TestCase
         $user = $this->makeUser('donor', ['email' => 'known@gmail.com', 'email_verified_at' => now()]);
         $this->fakeGoogleUser('g-6', 'known@gmail.com');
 
-        $this->hitCallback('login')->assertRedirectContains('token=');
+        $response = $this->hitCallback('login')->assertRedirectContains('google_code=');
+        // The session token never appears in an address.
+        $this->assertStringNotContainsString('token=', $response->headers->get('Location'));
+        $this->exchange($response)->assertOk()->assertJsonStructure(['token', 'user' => ['id']]);
 
         $this->assertSame('g-6', $user->fresh()->google_id);
     }
@@ -178,7 +191,7 @@ class GoogleAuthTest extends TestCase
         $response = $this->hitCallback('login');
 
         $response->assertRedirect();
-        $this->assertStringNotContainsString('token=', $response->headers->get('Location'));
+        $this->assertStringNotContainsString('google_code=', $response->headers->get('Location'));
         $this->assertNull($squatter->fresh()->google_id);
     }
 
@@ -191,7 +204,7 @@ class GoogleAuthTest extends TestCase
 
         $response = $this->hitCallback('login');
 
-        $this->assertStringNotContainsString('token=', $response->headers->get('Location'));
+        $this->assertStringNotContainsString('google_code=', $response->headers->get('Location'));
         $this->assertSame('g-original', $owner->fresh()->google_id);
     }
 
@@ -223,8 +236,72 @@ class GoogleAuthTest extends TestCase
         ]);
         $this->fakeGoogleUser('g-9', 'banned@gmail.com');
 
-        $response = $this->hitCallback('login');
+        $this->exchange($this->hitCallback('login'))->assertStatus(403)->assertJsonPath('banned', true)->assertJsonMissingPath('token');
+    }
 
-        $this->assertStringNotContainsString('token=', $response->headers->get('Location'));
+    // ------------------------------------------------------------- the exchange
+
+    public function test_a_sign_in_code_works_once_and_only_for_the_browser_that_asked(): void
+    {
+        $this->makeUser('donor', ['email' => 'once@gmail.com', 'google_id' => 'g-10']);
+        $this->fakeGoogleUser('g-10', 'once@gmail.com');
+
+        // Somebody else's link: the browser that opens it holds another nonce.
+        $this->exchange($this->hitCallback('login'), ['nonce' => 'another-browser-entirely'])->assertStatus(422);
+
+        $link = $this->hitCallback('login');
+        $this->exchange($link)->assertOk();
+        $this->exchange($link)->assertStatus(422);
+    }
+
+    public function test_linking_google_ends_a_password_nobody_proved(): void
+    {
+        // Someone registered with this address without ever opening its mail.
+        $user = $this->makeUser('donor', ['email' => 'mine@gmail.com', 'registration_type' => 'user_self']);
+        $user->createToken('stranger');
+        $this->fakeGoogleUser('g-11', 'mine@gmail.com');
+
+        $this->exchange($this->hitCallback('login'))->assertOk();
+
+        $this->assertNull($user->fresh()->password);
+        $this->assertSame(0, $user->tokens()->where('name', 'stranger')->count());
+        $this->postJson('/api/login', ['email' => 'mine@gmail.com', 'password' => 'Password@123'])->assertStatus(401);
+    }
+
+    public function test_linking_google_keeps_a_password_whose_mailbox_was_proven(): void
+    {
+        $user = $this->makeUser('donor', ['email' => 'proven@gmail.com', 'registration_type' => 'user_self']);
+        \App\Services\ActivityLogger::logAction($user->id, 'password_reset', 'Password reset successful');
+        $this->fakeGoogleUser('g-12', 'proven@gmail.com');
+
+        $this->exchange($this->hitCallback('login'))->assertOk();
+
+        $this->assertNotNull($user->fresh()->password);
+    }
+
+    public function test_a_self_deleted_google_account_can_be_restored_with_google(): void
+    {
+        $user = $this->makeUser('donor', [
+            'email' => 'back@gmail.com', 'google_id' => 'g-13', 'password' => null, 'status' => 'deleted', 'is_deleted' => true,
+            'recovery_deadline' => now()->addDays(10), 'deletion_details' => ['is_self_delete' => true, 'previous_status' => 'submitted'],
+        ]);
+        $this->fakeGoogleUser('g-13', 'back@gmail.com');
+
+        $code = $this->exchange($this->hitCallback('login'))->assertStatus(403)->assertJsonPath('deleted', true)->json('restore_code');
+        $this->postJson('/api/oauth/google/exchange', ['code' => $code, 'nonce' => self::NONCE, 'restore' => true])
+            ->assertOk()->assertJsonStructure(['token']);
+
+        $this->assertSame('submitted', $user->fresh()->status);
+    }
+
+    public function test_an_account_deleted_by_an_administrator_cannot_sign_in_with_google(): void
+    {
+        $this->makeUser('donor', [
+            'email' => 'gone@gmail.com', 'google_id' => 'g-14', 'status' => 'deleted', 'is_deleted' => true,
+            'recovery_deadline' => now()->addDays(10), 'deletion_details' => ['admin_id' => 999, 'reason' => 'x'],
+        ]);
+        $this->fakeGoogleUser('g-14', 'gone@gmail.com');
+
+        $this->exchange($this->hitCallback('login'), ['restore' => true])->assertStatus(403)->assertJsonMissingPath('restore_code');
     }
 }

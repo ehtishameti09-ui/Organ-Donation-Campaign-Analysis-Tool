@@ -718,6 +718,7 @@ const DonorRecipientWizard = ({ user, onComplete, onCancel, mode = 'new' }) => {
         await resubmitCaseInfo(user.id, {
           ...clinical,
           age: clinical.age ? parseInt(clinical.age) : null,
+          preferredHospitalId: preferredHospitalId || user.preferredHospitalId,
         }, docs);
         toast('Information resubmitted to the hospital.', 'success');
       } else {

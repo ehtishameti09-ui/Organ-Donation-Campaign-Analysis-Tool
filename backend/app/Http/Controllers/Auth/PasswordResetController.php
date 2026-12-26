@@ -23,6 +23,44 @@ class PasswordResetController extends Controller
         return 'pwreset:'.strtolower(trim($email));
     }
 
+    private static function attemptsKey(string $email): string
+    {
+        return 'pwreset-try:'.strtolower(trim($email));
+    }
+
+    /**
+     * Null when the code is right, or the refusal. Wrong guesses are counted
+     * with an atomic counter: the count used to live inside the cached code
+     * itself, so guesses sent at the same moment overwrote each other's total
+     * (and each one also restarted the code's two minutes).
+     */
+    private function checkCode(string $email, string $code): ?JsonResponse
+    {
+        $entry = Cache::get(self::cacheKey($email));
+        if (!$entry || !isset($entry['code'])) {
+            return response()->json(['message' => 'Invalid or expired reset code. Please request a new one.'], 422);
+        }
+
+        $tries = RateLimiter::hit(self::attemptsKey($email), self::CODE_TTL);
+        if ($tries > self::MAX_VERIFY_ATTEMPTS) {
+            Cache::forget(self::cacheKey($email));
+            return response()->json(['message' => 'Too many incorrect attempts. Please request a new reset code.'], 429);
+        }
+
+        if (!hash_equals((string) $entry['code'], trim($code))) {
+            $left = self::MAX_VERIFY_ATTEMPTS - $tries;
+            return response()->json([
+                'message' => 'Incorrect reset code.'.($left > 0 ? " {$left} attempt(s) left." : ' Please request a new code.'),
+            ], 422);
+        }
+
+        // A right answer is not a failed attempt: the same code is sent twice,
+        // once to confirm it and once with the new password.
+        RateLimiter::clear(self::attemptsKey($email));
+
+        return null;
+    }
+
     public function sendResetLink(Request $request): JsonResponse
     {
         $request->validate(['email' => ['required', 'email']]);
@@ -55,10 +93,8 @@ class PasswordResetController extends Controller
 
         $code = (string) random_int(100000, 999999); // 6-digit
 
-        Cache::put(self::cacheKey($request->email), [
-            'code'     => $code,
-            'attempts' => 0,
-        ], self::CODE_TTL);
+        Cache::put(self::cacheKey($request->email), ['code' => $code], self::CODE_TTL);
+        RateLimiter::clear(self::attemptsKey($request->email));
 
         Mail::raw(
             "Hello".($user->name ? ', '.$user->name : '').",\n\n"
@@ -88,24 +124,7 @@ class PasswordResetController extends Controller
             'code'  => ['required', 'string'],
         ]);
 
-        $cacheKey = self::cacheKey($request->email);
-        $entry = Cache::get($cacheKey);
-
-        if (!$entry || !isset($entry['code'])) {
-            return response()->json(['message' => 'Invalid or expired reset code. Please request a new one.'], 422);
-        }
-        if (($entry['attempts'] ?? 0) >= self::MAX_VERIFY_ATTEMPTS) {
-            Cache::forget($cacheKey);
-            return response()->json(['message' => 'Too many incorrect attempts. Please request a new reset code.'], 429);
-        }
-        if (!hash_equals((string) $entry['code'], trim($request->code))) {
-            $entry['attempts'] = ($entry['attempts'] ?? 0) + 1;
-            Cache::put($cacheKey, $entry, self::CODE_TTL);
-            $remaining = self::MAX_VERIFY_ATTEMPTS - $entry['attempts'];
-            return response()->json([
-                'message' => 'Incorrect reset code.'.($remaining > 0 ? " {$remaining} attempt(s) left." : ' Please request a new code.'),
-            ], 422);
-        }
+        if ($error = $this->checkCode($request->email, $request->code)) return $error;
 
         return response()->json(['message' => 'Code verified. You can now set a new password.'], 200);
     }
@@ -118,23 +137,8 @@ class PasswordResetController extends Controller
             'password' => ['required', 'confirmed', new StrongPassword],
         ]);
 
+        if ($error = $this->checkCode($request->email, $request->token)) return $error;
         $cacheKey = self::cacheKey($request->email);
-        $entry = Cache::get($cacheKey);
-
-        if (!$entry || !isset($entry['code'])) {
-            return response()->json(['message' => 'Invalid or expired reset code. Please request a new one.'], 422);
-        }
-
-        if (($entry['attempts'] ?? 0) >= self::MAX_VERIFY_ATTEMPTS) {
-            Cache::forget($cacheKey);
-            return response()->json(['message' => 'Too many incorrect attempts. Please request a new reset code.'], 429);
-        }
-
-        if (!hash_equals((string) $entry['code'], trim($request->token))) {
-            $entry['attempts'] = ($entry['attempts'] ?? 0) + 1;
-            Cache::put($cacheKey, $entry, self::CODE_TTL);
-            return response()->json(['message' => 'Incorrect reset code. Please check the code and try again.'], 422);
-        }
 
         $user = User::where('email', $request->email)->first();
         if (!$user) {

@@ -17,23 +17,36 @@ class ActivityController extends Controller
         $user = $request->user();
         $query = Activity::query()->with(['user:id,name,email', 'actor:id,name']);
 
-        if ($user->isHospital()) {
-            $query->where('scope_hospital_id', $user->id);
-        } elseif ($user->role === 'admin' && $user->linked_hospital_id) {
-            $query->where('scope_hospital_id', $user->linked_hospital_id);
-        } elseif (!$user->isAdmin()) {
+        self::scopeFeed($query, $user);
+
+        $items = $query->orderByDesc('created_at')->limit(max(1, min(200, $request->integer('limit', 50))))->get();
+        return response()->json(['activities' => $items]);
+    }
+
+    /**
+     * Whose activity a person may read: their hospital's, for the hospital and
+     * its staff; the network's hospitals and staff, for
+     * supervision (never entries about a patient); otherwise only their own.
+     */
+    public static function scopeFeed(\Illuminate\Database\Eloquent\Builder $query, User $user): void
+    {
+        $hospitalId = \App\Support\CaseScope::hospitalIdFor($user);
+
+        if ($hospitalId) {
+            $query->where('scope_hospital_id', $hospitalId);
+        } elseif ($user->isAdmin()) {
+            $query->where(fn ($q) => $q->whereNull('user_id')
+                ->orWhereHas('user', fn ($u) => $u->whereNotIn('role', ['donor', 'recipient'])));
+        } else {
             $query->where('user_id', $user->id);
         }
-
-        $items = $query->orderByDesc('created_at')->limit($request->integer('limit', 50))->get();
-        return response()->json(['activities' => $items]);
     }
 
     /**
      * GET /api/audit-logs — the audit trail, scoped to the caller's role per the
      * permission hierarchy:
-     *   - super_admin / auditor / system admin .. everything
-     *   - hospital / hospital-linked admin ...... that hospital's staff only
+     *   - super_admin / system admin ............ everything
+     *   - hospital, its linked admin / auditor .. that hospital's people only
      *   - everyone else ......................... forbidden (use /me/action-logs)
      *
      * Supports: q (search), action_type, date_from, date_to, limit.
@@ -78,7 +91,7 @@ class ActivityController extends Controller
         }
 
         $logs = $query->orderByDesc('created_at')
-            ->limit($request->integer('limit', 200))
+            ->limit(max(1, min(500, $request->integer('limit', 200))))
             ->get()
             ->map(fn ($log) => $this->presentLog($log));
 
@@ -131,8 +144,12 @@ class ActivityController extends Controller
     /** 'all' | 'hospital' | 'none' */
     private function resolveScope(User $user): string
     {
-        if ($user->role === 'super_admin' || $user->role === 'auditor') {
+        if ($user->role === 'super_admin') {
             return 'all';
+        }
+        // Auditors are hospital staff. They used to read every hospital's log.
+        if ($user->role === 'auditor') {
+            return $user->linked_hospital_id ? 'hospital' : 'none';
         }
         if ($user->role === 'admin') {
             return $user->linked_hospital_id ? 'hospital' : 'all';

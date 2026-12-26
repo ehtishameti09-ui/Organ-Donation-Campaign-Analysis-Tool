@@ -52,6 +52,11 @@ class MyCaseController extends Controller
         'donor_next_of_kin_updated' => ['You updated your next of kin', 'info'],
     ];
 
+    public static function caseEventTypes(): array
+    {
+        return array_keys(self::CASE_EVENTS);
+    }
+
     /** Who a donor can name as next of kin. */
     public const KIN_RELATIONSHIPS = ['Spouse', 'Parent', 'Son or daughter', 'Brother or sister', 'Other relative', 'Friend'];
 
@@ -150,6 +155,7 @@ class MyCaseController extends Controller
             'withdrawn_at' => now(),
             'withdrawal_reason' => isset($data['reason']) ? trim($data['reason']) : null,
         ]);
+        \App\Support\DataCache::bump(); // off the matching list at once
 
         ActivityLogger::logActivity('donor_withdrew', 'Donor withdrew registration', $user->name, [
             'user_id' => $user->id, 'actor_id' => $user->id, 'scope_hospital_id' => $user->preferred_hospital_id,
@@ -171,6 +177,7 @@ class MyCaseController extends Controller
         }
 
         $user->donorProfile->update(['withdrawn_at' => null, 'withdrawal_reason' => null]);
+        \App\Support\DataCache::bump();
 
         ActivityLogger::logActivity('donor_rejoined', 'Donor rejoined the register', $user->name, [
             'user_id' => $user->id, 'actor_id' => $user->id, 'scope_hospital_id' => $user->preferred_hospital_id,

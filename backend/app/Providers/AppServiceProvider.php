@@ -57,6 +57,11 @@ class AppServiceProvider extends ServiceProvider
             ];
         });
 
+        // Finishing a sign-in: the Google code exchange and the two-factor step.
+        RateLimiter::for('sign-in-step', function ($request) {
+            return Limit::perMinute(30)->by('sign-in-step:'.$request->ip());
+        });
+
         RateLimiter::for('password-reset', function ($request) {
             return Limit::perTenMinutes(3)->by($request->ip());
         });
@@ -79,6 +84,9 @@ class AppServiceProvider extends ServiceProvider
         // count, which blocked the first report after one dashboard load.
         RateLimiter::for('patient-reports', function ($request) {
             return Limit::perHour(10)->by('patient-report:'.($request->user()?->id ?: $request->ip()));
+        });
+        RateLimiter::for('document-uploads', function ($request) {
+            return Limit::perHour(60)->by('document-upload:'.($request->user()?->id ?: $request->ip()));
         });
         RateLimiter::for('public-reports', function ($request) {
             return Limit::perMinute(20)->by($request->ip());

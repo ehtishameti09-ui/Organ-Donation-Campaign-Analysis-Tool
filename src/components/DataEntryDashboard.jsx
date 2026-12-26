@@ -1,6 +1,5 @@
 import { useState, useMemo, useEffect } from 'react';
-import { getDonors, getRecipients, addDonorRecord, addRecipientRecord, addActivity, calculateSurvivalEstimate, calculateAgeFromDOB, capitalizeName, validateName, validateEmail } from '../utils/auth';
-import { updateUserViaAPI } from '../utils/api';
+import { getDonors, getRecipients, addPatientRecord, editPatientRecord, calculateAgeFromDOB, capitalizeName, validateName, validateEmail } from '../utils/auth';
 import { toast } from '../utils/toast';
 import { firstTextError } from '../utils/validation';
 import { ORGANS } from '../utils/organs';
@@ -20,7 +19,7 @@ const DataEntryDashboard = ({ currentUser }) => {
   const [formData, setFormData] = useState({
     name: '', email: '', phone: '', dob: '', age: '', gender: '', bloodType: '',
     address: '', medicalHistory: '', pledgedOrgans: [], organNeeded: '',
-    diagnosis: '', urgencyScore: '', comorbidityScore: '',
+    diagnosis: '',
   });
   const dataEntryEmailCheck = useEmailField(formData.email);
 
@@ -41,7 +40,7 @@ const DataEntryDashboard = ({ currentUser }) => {
   }, [displayList, search]);
 
   const resetForm = () => {
-    setFormData({ name: '', email: '', phone: '', dob: '', age: '', gender: '', bloodType: '', address: '', medicalHistory: '', pledgedOrgans: [], organNeeded: '', diagnosis: '', urgencyScore: '', comorbidityScore: '' });
+    setFormData({ name: '', email: '', phone: '', dob: '', age: '', gender: '', bloodType: '', address: '', medicalHistory: '', pledgedOrgans: [], organNeeded: '', diagnosis: '' });
     setEditingRecord(null);
   };
 
@@ -56,17 +55,15 @@ const DataEntryDashboard = ({ currentUser }) => {
       name: record.name || '',
       email: record.email || '',
       phone: record.phone || '',
-      dob: record.dob || '',
+      dob: (record.dob || '').slice(0, 10),
       age: record.age ? String(record.age) : '',
-      gender: record.gender || '',
+      gender: (record.gender || '').toLowerCase(),
       bloodType: record.bloodType || '',
       address: record.address || '',
       medicalHistory: record.medicalHistory || '',
-      pledgedOrgans: record.pledgedOrgans || [],
-      organNeeded: record.organNeeded || '',
+      pledgedOrgans: (record.pledgedOrgans || []).map(p => ORGANS.find(o => o.toLowerCase() === String(p).toLowerCase()) || p),
+      organNeeded: (record.organNeeded || '').toLowerCase(),
       diagnosis: record.diagnosis || '',
-      urgencyScore: record.urgencyScore ? String(record.urgencyScore) : '',
-      comorbidityScore: record.comorbidity ? String(record.comorbidity) : '',
     });
     setShowForm(record.role);
   };
@@ -87,38 +84,17 @@ const DataEntryDashboard = ({ currentUser }) => {
       if (!emailCheck.ok) { toast(emailCheck.error, 'error'); return; }
     }
 
+    if (!formData.bloodType) { toast('Please choose the blood type.', 'error'); return; }
+    if (showForm === 'donor' && !formData.pledgedOrgans.length) { toast('Please choose at least one organ.', 'error'); return; }
+    if (showForm === 'recipient' && !formData.organNeeded) { toast('Please choose the organ needed.', 'error'); return; }
+
     try {
       if (editingRecord) {
-        const updates = {
-          name: formData.name,
-          phone: formData.phone,
-          age: formData.age ? parseInt(formData.age) : null,
-          gender: formData.gender,
-          bloodType: formData.bloodType,
-          address: formData.address,
-          medicalHistory: formData.medicalHistory,
-        };
-        if (editingRecord.role === 'donor') {
-          updates.pledgedOrgans = formData.pledgedOrgans;
-        } else {
-          updates.organNeeded = formData.organNeeded;
-          updates.diagnosis = formData.diagnosis;
-          updates.urgencyScore = formData.urgencyScore ? parseFloat(formData.urgencyScore) : null;
-          updates.comorbidity = formData.comorbidityScore ? parseFloat(formData.comorbidityScore) : null;
-          if (updates.urgencyScore && updates.comorbidity) {
-            updates.survivalEstimate = calculateSurvivalEstimate(
-              parseInt(formData.age || 30), updates.urgencyScore, updates.comorbidity
-            ) + '%';
-          }
-        }
-        await updateUserViaAPI(editingRecord.id, updates);
+        await editPatientRecord(editingRecord.id, editingRecord.role, formData);
         toast('Record updated successfully.', 'success');
-      } else if (showForm === 'donor') {
-        await addDonorRecord(formData, currentUser.id);
-        toast('Donor record added successfully.', 'success');
       } else {
-        await addRecipientRecord(formData, currentUser.id);
-        toast('Recipient record added successfully.', 'success');
+        await addPatientRecord(showForm, formData);
+        toast(`${showForm === 'donor' ? 'Donor' : 'Recipient'} record added. It now waits for a doctor's review.`, 'success');
       }
       setShowForm(null);
       resetForm();
@@ -154,8 +130,8 @@ const DataEntryDashboard = ({ currentUser }) => {
         {[
           { label: 'Total Donors', value: donors.length, color: 'var(--danger)', bg: 'var(--danger-light)' },
           { label: 'Total Recipients', value: recipients.length, color: 'var(--primary)', bg: 'var(--primary-light)' },
-          { label: 'Pending Verification', value: [...donors, ...recipients].filter(u => !u.verificationStatus || u.verificationStatus === 'pending').length, color: 'var(--warning)', bg: 'var(--warning-light)' },
-          { label: 'Added by You', value: [...donors, ...recipients].filter(u => u.addedBy === currentUser.id).length, color: 'var(--accent)', bg: 'var(--accent-light)' },
+          { label: 'Pending Verification', value: [...donors, ...recipients].filter(u => !['approved', 'rejected'].includes(u.verificationStatus)).length, color: 'var(--warning)', bg: 'var(--warning-light)' },
+          { label: 'Approved', value: [...donors, ...recipients].filter(u => u.verificationStatus === 'approved').length, color: 'var(--accent)', bg: 'var(--accent-light)' },
         ].map((s, i) => (
           <div key={i} style={{ background: 'var(--surface)', borderRadius: 'var(--radius-lg)', padding: '20px', boxShadow: 'var(--shadow-sm)', border: '1px solid var(--border)' }}>
             <div style={{ fontSize: '12px', color: 'var(--text3)', fontWeight: '600', textTransform: 'uppercase', letterSpacing: '.5px', marginBottom: '8px' }}>{s.label}</div>
@@ -291,7 +267,7 @@ const DataEntryDashboard = ({ currentUser }) => {
                   </select>
                 </div>
                 <div className="form-group">
-                  <label className="form-label">Blood Type</label>
+                  <label className="form-label">Blood Type *</label>
                   <select className="form-input" value={formData.bloodType}
                     onChange={e => setFormData(p => ({ ...p, bloodType: e.target.value }))}>
                     <option value="">Select</option>
@@ -314,7 +290,7 @@ const DataEntryDashboard = ({ currentUser }) => {
 
               {showForm === 'donor' && (
                 <div className="form-group">
-                  <label className="form-label">Pledged Organs</label>
+                  <label className="form-label">Pledged Organs *</label>
                   <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
                     {ORGANS.map(organ => (
                       <button key={organ} type="button" onClick={() => toggleOrgan(organ)}
@@ -332,7 +308,7 @@ const DataEntryDashboard = ({ currentUser }) => {
                 <>
                   <div className="grid2">
                     <div className="form-group">
-                      <label className="form-label">Organ Needed</label>
+                      <label className="form-label">Organ Needed *</label>
                       <select className="form-input" value={formData.organNeeded}
                         onChange={e => setFormData(p => ({ ...p, organNeeded: e.target.value }))}>
                         <option value="">Select organ</option>
@@ -346,35 +322,8 @@ const DataEntryDashboard = ({ currentUser }) => {
                     </div>
                   </div>
 
-                  {/* Critical fields — read-only display */}
-                  <div style={{ background: 'var(--surface2)', borderRadius: 'var(--radius)', padding: '14px', marginBottom: '12px', border: '1px dashed var(--border2)' }}>
-                    <div style={{ fontSize: '11px', fontWeight: '700', color: 'var(--text3)', textTransform: 'uppercase', letterSpacing: '.5px', marginBottom: '10px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                      <span style={{ fontSize: '14px' }}>🔒</span> System Generated (Future Allocation Engine)
-                    </div>
-                    <div className="grid3">
-                      <div className="form-group" style={{ marginBottom: 0 }}>
-                        <label className="form-label">Urgency Score</label>
-                        <input className="form-input" type="number" step="0.1" min="1" max="10"
-                          value={formData.urgencyScore}
-                          onChange={e => setFormData(p => ({ ...p, urgencyScore: e.target.value }))}
-                          placeholder="1-10" disabled style={{ cursor: 'not-allowed', background: 'var(--surface3)' }} />
-                      </div>
-                      <div className="form-group" style={{ marginBottom: 0 }}>
-                        <label className="form-label">Comorbidity Score</label>
-                        <input className="form-input" type="number" step="0.1" min="0" max="10"
-                          value={formData.comorbidityScore}
-                          onChange={e => setFormData(p => ({ ...p, comorbidityScore: e.target.value }))}
-                          placeholder="0-10" disabled style={{ cursor: 'not-allowed', background: 'var(--surface3)' }} />
-                      </div>
-                      <div className="form-group" style={{ marginBottom: 0 }}>
-                        <label className="form-label">Survival Estimate</label>
-                        <input className="form-input" type="text" disabled
-                          value={formData.urgencyScore && formData.comorbidityScore
-                            ? calculateSurvivalEstimate(parseInt(formData.age || 30), parseFloat(formData.urgencyScore), parseFloat(formData.comorbidityScore)) + '%'
-                            : '—'}
-                          style={{ cursor: 'not-allowed', background: 'var(--surface3)', fontWeight: '700', color: 'var(--primary)' }} />
-                      </div>
-                    </div>
+                  <div style={{ fontSize: '12px', color: 'var(--text3)', marginBottom: '12px' }}>
+                    🔒 Urgency, comorbidity and survival are set by the doctor who reviews the case.
                   </div>
                 </>
               )}

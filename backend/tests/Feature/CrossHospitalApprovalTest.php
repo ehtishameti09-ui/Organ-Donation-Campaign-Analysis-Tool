@@ -67,6 +67,9 @@ class CrossHospitalApprovalTest extends TestCase
         $donor     = $this->makeUser('donor',     ['preferred_hospital_id' => $donorHospital->id]);
         $recipient = $this->makeUser('recipient', ['preferred_hospital_id' => $recipientHospital->id]);
 
+        \App\Models\DonorProfile::create([
+            'user_id' => $donor->id, 'blood_type' => 'O+', 'pledged_organs' => ['kidney'], 'donation_type' => 'deceased',
+        ]);
         RecipientProfile::create([
             'user_id' => $recipient->id, 'blood_type' => 'O+', 'organ_needed' => 'kidney',
             'diagnosis' => 'ESRD', 'urgency_score' => 9.0, 'days_on_waitlist' => 400,
@@ -578,7 +581,10 @@ class CrossHospitalApprovalTest extends TestCase
     /** @test */
     public function the_cross_hospital_candidate_pool_withholds_identity_from_other_hospitals(): void
     {
-        [, $donorHospital, $recipientHospital, $donor, $recipient] = $this->crossHospitalCase();
+        [$case, $donorHospital, $recipientHospital, $donor, $recipient] = $this->crossHospitalCase();
+        $this->assertNull(collect($this->invokePayloadLoader($donorHospital->id))->firstWhere('user_id', $recipient->id),
+            'A patient with a match in progress is not offered a second organ.');
+        $case->update(['stage' => 'declined']);
 
         // A candidate at the donor's own hospital, for contrast.
         $local = $this->makeUser('recipient', ['preferred_hospital_id' => $donorHospital->id]);

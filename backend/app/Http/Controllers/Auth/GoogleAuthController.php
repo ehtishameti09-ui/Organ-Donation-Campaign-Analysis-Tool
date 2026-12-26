@@ -3,14 +3,20 @@
 namespace App\Http\Controllers\Auth;
 
 use App\Http\Controllers\Controller;
+use App\Models\ActionLog;
 use App\Models\ClinicalProfile;
 use App\Models\DonorProfile;
 use App\Models\RecipientProfile;
 use App\Models\User;
 use App\Services\ActivityLogger;
+use App\Services\Notifier;
+use App\Services\SecurityLogger;
+use App\Support\AccountStatus;
 use Illuminate\Http\Request;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Crypt;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Laravel\Socialite\Facades\Socialite;
 
@@ -47,6 +53,7 @@ class GoogleAuthController extends Controller
         $data = $request->validate([
             'intent' => ['sometimes', Rule::in(['login', 'signup'])],
             'role'   => ['sometimes', Rule::in(['donor', 'recipient', 'hospital'])],
+            'nonce'  => ['sometimes', 'string', 'regex:/^[A-Za-z0-9_-]{16,128}$/'],
         ]);
 
         $intent = $data['intent'] ?? 'login';
@@ -64,6 +71,7 @@ class GoogleAuthController extends Controller
         $state = Crypt::encryptString(json_encode([
             'intent' => $intent,
             'role'   => $role,
+            'nonce'  => $data['nonce'] ?? null,
             'iat'    => now()->timestamp,
         ]));
 
@@ -82,7 +90,7 @@ class GoogleAuthController extends Controller
      */
     private function readState(Request $request): array
     {
-        $default = ['intent' => 'login', 'role' => null];
+        $default = ['intent' => 'login', 'role' => null, 'nonce' => null];
 
         $raw = $request->get('state');
         if (!$raw) return $default;
@@ -102,12 +110,13 @@ class GoogleAuthController extends Controller
         return [
             'intent' => in_array($payload['intent'] ?? null, ['login', 'signup'], true) ? $payload['intent'] : 'login',
             'role'   => in_array($payload['role'] ?? null, ['donor', 'recipient', 'hospital'], true) ? $payload['role'] : null,
+            'nonce'  => is_string($payload['nonce'] ?? null) ? $payload['nonce'] : null,
         ];
     }
 
     /**
-     * Handle Google OAuth callback. Creates or finds the user, issues a Sanctum token,
-     * and redirects back to frontend with the token in the URL fragment.
+     * Handle Google OAuth callback. Creates or finds the user and sends the
+     * browser back to the frontend with a one-time code (see exchange()).
      */
     public function callback(Request $request)
     {
@@ -140,6 +149,13 @@ class GoogleAuthController extends Controller
             // Never leak Google's raw HTTP error to the user — the real cause is
             // in the log above. Show a single, friendly, actionable message.
             $err = urlencode('Google sign-in could not be completed. Please try again, or sign in with your email and password.');
+            return redirect(config('services.frontend_url').'/?error='.$err);
+        }
+
+        // An address Google itself has not confirmed proves nothing about its owner.
+        $claims = (array) ($googleUser->user ?? []);
+        if (!$googleUser->getEmail() || in_array($claims['email_verified'] ?? $claims['verified_email'] ?? true, [false, 'false'], true)) {
+            $err = urlencode('Google has not confirmed the email address of that account, so it cannot be used to sign in.');
             return redirect(config('services.frontend_url').'/?error='.$err);
         }
 
@@ -191,41 +207,120 @@ class GoogleAuthController extends Controller
             $isNew = true;
         }
 
-        // === EXISTING USER: link Google ID if missing, then sign in ===
-        if (!$user->google_id) $user->google_id = $googleUser->getId();
-        if (!$user->email_verified_at) $user->email_verified_at = now();
-        if (!$user->avatar) $user->avatar = $googleUser->getAvatar();
-        $user->last_login_at = now();
-        $user->last_login_ip = $request->ip();
-        $user->save();
+        // Link on first use. Deleted and banned accounts are left untouched here;
+        // exchange() explains the block to the person who has just proved it is theirs.
+        if (!$user->google_id) {
+            $this->proveMailboxOwner($user);
+            $user->google_id = $googleUser->getId();
+            if (!$user->avatar) $user->avatar = $googleUser->getAvatar();
+            $user->save();
+        }
 
-        if ($user->banned) {
-            $err = urlencode('Account banned. Please contact support.');
+        // The sign-in is finished by the page, not by this address. What goes in
+        // the URL is a code that works once, for two minutes, and only for the
+        // browser that started the sign-in (it holds the matching nonce). A token
+        // here would stay in the browser history, and a link carrying somebody
+        // else's token would sign whoever opened it into that person's account.
+        if (!$state['nonce']) {
+            $err = urlencode('Google sign-in could not be completed. Please start again from the sign-in page.');
             return redirect(config('services.frontend_url').'/?error='.$err);
         }
+        $code = $this->issueCode($user, $state['nonce'], $isNew);
 
-        // 2FA gate — same as the email/password login path.
-        // Don't issue a token; mail an OTP and redirect with a challenge token.
-        if ($user->two_factor_enabled) {
-            $challenge = TwoFactorController::issueLoginChallenge($user);
-            ActivityLogger::logAction($user->id, '2fa_challenge_issued', '2FA challenge issued (Google)');
-            $params = http_build_query([
-                'google_2fa'    => $challenge['challenge_token'],
-                'masked_email'  => $challenge['masked_email'],
-            ]);
-            return redirect(config('services.frontend_url').'/?'.$params);
+        return redirect(config('services.frontend_url').'/?'.http_build_query(['google_code' => $code]));
+    }
+
+    private function issueCode(User $user, string $nonce, bool $isNew, int $ttl = 120): string
+    {
+        $code = Str::random(64);
+        Cache::put('oauth:code:'.hash('sha256', $code), [
+            'user_id' => $user->id,
+            'nonce'   => hash('sha256', $nonce),
+            'setup'   => $isNew,
+        ], $ttl);
+
+        return $code;
+    }
+
+    /**
+     * POST /api/oauth/google/exchange  { code, nonce, restore? }
+     *
+     * Turns the one-time code from callback() into a signed-in session, with the
+     * same checks and the same answers as a password sign-in: banned and deleted
+     * accounts are refused with the details, and two-factor still applies.
+     *
+     * `restore` brings back an account its owner deleted. Accounts made with
+     * Google have no password, so the password restore form cannot help them.
+     */
+    public function exchange(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'code'    => ['required', 'string', 'size:64'],
+            'nonce'   => ['required', 'string', 'max:128'],
+            'restore' => ['sometimes', 'boolean'],
+        ]);
+
+        $entry = Cache::pull('oauth:code:'.hash('sha256', $data['code']));
+        $user  = $entry ? User::find($entry['user_id']) : null;
+
+        if (!$user || !hash_equals($entry['nonce'], hash('sha256', $data['nonce']))) {
+            return response()->json(['message' => 'This sign-in link has expired or was already used. Please sign in with Google again.'], 422);
         }
 
+        $recoverable = $user->is_deleted && !$user->banned && AccountStatus::selfDeleted($user) && $user->recovery_deadline?->isFuture();
+        if ($recoverable && !empty($data['restore'])) {
+            AccountStatus::liftDeletion($user);
+            ActivityLogger::logAction($user->id, 'account_restored', 'User restored their self-deleted account with Google');
+        }
+
+        if ($blocked = AccountStatus::blocked($user)) {
+            if ($recoverable) {
+                $blocked->setData($blocked->getData(true) + ['restore_code' => $this->issueCode($user, $data['nonce'], false, 600)]);
+            }
+            return $blocked;
+        }
+
+        if ($user->two_factor_enabled) {
+            ActivityLogger::logAction($user->id, '2fa_challenge_issued', '2FA challenge issued (Google)');
+            return response()->json(TwoFactorController::issueLoginChallenge($user));
+        }
+
+        $user->update(['last_login_at' => now(), 'last_login_ip' => $request->ip()]);
         $token = $user->createToken('google_auth_token')->plainTextToken;
-        ActivityLogger::logAction($user->id, 'login_google', 'User logged in via Google');
+        SecurityLogger::recordLogin($user, $request, '_google');
 
-        // A brand-new account still has to finish its profile - the clinical
-        // wizard for patients, the registration form for hospitals. `setup=1`
-        // sends them straight there instead of to a dashboard they cannot use.
-        $params = ['token' => $token, 'user_id' => $user->id];
-        if ($isNew) $params['setup'] = '1';
+        return response()->json([
+            'user' => app(AuthController::class)->userResource($user->load(['hospitalProfile', 'donorProfile', 'recipientProfile', 'clinicalProfile', 'documents'])),
+            'token' => $token,
+            'token_type' => 'Bearer',
+            // A brand-new account still has to finish its profile.
+            'setup' => (bool) $entry['setup'],
+        ]);
+    }
 
-        return redirect(config('services.frontend_url').'/?'.http_build_query($params));
+    /**
+     * Google has just proved who owns this mailbox. Did whoever made the account?
+     *
+     * Registration does not demand it, so someone could register with another
+     * person's Gmail address, choose a password, and wait: the owner's first
+     * Google sign-in would land in that account while the stranger's password
+     * kept working. Unless the mailbox was proven before (an emailed link, reset
+     * code or two-factor code was used), the old password and sessions end here.
+     */
+    private function proveMailboxOwner(User $user): void
+    {
+        // Staff accounts are made by their hospital, not by whoever typed the address.
+        if (!$user->password || !in_array($user->role, ['donor', 'recipient', 'hospital'], true)) return;
+
+        $proven = $user->two_factor_enabled || ActionLog::where('user_id', $user->id)
+            ->whereIn('action_type', ['email_verified', 'password_reset'])->exists();
+        if ($proven) return;
+
+        $user->password = null;
+        $user->tokens()->delete();
+        ActivityLogger::logAction($user->id, 'google_linked', 'Google linked; unproven password and sessions removed', [], $user->id);
+        Notifier::persistent($user->id, 'info', 'Google sign-in linked',
+            'Your account now signs in with Google. For your safety the earlier password was removed. To use a password as well, choose a new one with "Forgot password" on the sign-in page.');
     }
 
     /**

@@ -104,7 +104,7 @@ class CaseAndDocumentScopeTest extends TestCase
     public function test_the_treating_hospital_can_approve_its_own_donor(): void
     {
         $hospital = $this->makeUser('hospital', ['status' => 'approved']);
-        $donor    = $this->makeUser('donor', ['preferred_hospital_id' => $hospital->id]);
+        $donor    = $this->makeUser('donor', ['preferred_hospital_id' => $hospital->id, 'status' => 'submitted']);
         DonorProfile::create(['user_id' => $donor->id]);
 
         $this->actingAs($hospital, 'sanctum')

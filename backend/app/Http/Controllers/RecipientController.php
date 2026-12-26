@@ -54,14 +54,22 @@ class RecipientController extends Controller
             return response()->json(['message' => 'Only recipient accounts can complete recipient registration.'], 403);
         }
 
+        // An approved case is changed from the dashboard and by the hospital.
+        // Registering again would put a listed patient back to "under review" and
+        // rewrite the details a match in progress was made on.
+        if ($user->status === 'approved') {
+            return response()->json(['message' => 'Your registration is already approved. Changes are made from your dashboard or by your hospital.'], 422);
+        }
+
+        if (is_string($request->input('organ_needed'))) $request->merge(['organ_needed' => strtolower(trim($request->input('organ_needed')))]);
         $data = $request->validate([
             'cnic' => ['required', 'regex:/^\d{5}-\d{7}-\d$/'],
-            'dob' => ['required', 'date', 'before:today'],
+            'dob' => ['required', 'date_format:Y-m-d', 'before:today', 'after:1900-01-01'],
             'gender' => ['required', Rule::in(['Male', 'Female', 'Other'])],
             'blood_type' => ['required', Rule::in(['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'])],
             'phone' => ['required', 'string', 'max:30', new \App\Rules\ValidPhone],
             'address' => ['required', 'string', 'max:500', MeaningfulText::freeText()],
-            'organ_needed' => ['required', 'string'],
+            'organ_needed' => ['required', 'string', Rule::in(array_keys(config('governance.cold_ischemia_minutes')))],
             'diagnosis' => ['nullable', 'string', 'max:500', MeaningfulText::label()],
             'urgency_score' => ['nullable', 'numeric', 'min:0', 'max:10'],
             'comorbidity' => ['nullable', 'numeric', 'min:0', 'max:10'],
@@ -247,6 +255,7 @@ class RecipientController extends Controller
                 }
             });
 
+            \App\Support\DataCache::bump();
             // Notes are summarised rather than copied into the audit trail.
             $summary = collect($changes)->map(function ($c, $field) {
                 $label = str_replace('_', ' ', $field);
@@ -298,11 +307,19 @@ class RecipientController extends Controller
             return response()->json(['message' => $denied], 403);
         }
 
+        if ($recipient->banned || $recipient->is_deleted) {
+            return response()->json(['message' => 'This account is banned or deleted. Lift that before reviewing the case.'], 422);
+        }
+        if ($recipient->status === 'registered') {
+            return response()->json(['message' => 'This person has not submitted their registration yet.'], 422);
+        }
+
         $data = $request->validate([
             'action' => ['required', Rule::in(['approve', 'reject', 'request_info'])],
             'notes' => ['nullable', 'string', MeaningfulText::freeText()],
         ]);
 
+        $done = ['approve' => 'approved', 'reject' => 'rejected', 'request_info' => 'sent back for more information'][$data['action']];
         $statusMap = ['approve' => 'approved', 'reject' => 'rejected', 'request_info' => 'info_requested'];
         $verificationMap = ['approve' => 'approved', 'reject' => 'rejected', 'request_info' => 'under_review'];
 
@@ -324,15 +341,18 @@ class RecipientController extends Controller
 
         Notification::create([
             'user_id' => $recipient->id, 'type' => 'case_'.$data['action'],
-            'title' => 'Recipient case '.$data['action'],
+            'title' => $data['action'] === 'request_info' ? 'Your hospital needs more information' : 'Recipient case '.$done,
             'message' => $data['notes'] ?? 'Your case status has been updated.',
         ]);
-        ActivityLogger::logActivity('recipient_'.$data['action'].'d', 'Recipient '.$data['action'].'d', $recipient->name, [
+        ActivityLogger::logActivity('recipient_'.$data['action'].'d', 'Recipient '.$done, $recipient->name, [
             'user_id' => $recipient->id, 'actor_id' => $request->user()->id,
+            'scope_hospital_id' => $recipient->preferred_hospital_id,
             // Shown to the patient on their case timeline (never the reviewer's name).
             'metadata' => ['notes' => $data['notes'] ?? null],
         ]);
 
-        return response()->json(['message' => 'Recipient case '.$data['action'].'d.']);
+        \App\Support\DataCache::bump();
+
+        return response()->json(['message' => 'Recipient case '.$done.'.']);
     }
 }

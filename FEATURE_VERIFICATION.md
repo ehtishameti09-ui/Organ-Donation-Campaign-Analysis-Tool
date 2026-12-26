@@ -469,6 +469,27 @@ first, fixed, pinned by a test.
 | 22 | Sign-in tokens never expired; no CSP or API security headers | **Medium** | Configuration review | `fdeece1`, `bbbf255` |
 | 23 | The live API connected to the database as root | **Medium (ops)** — full DDL power if the app were compromised | Configuration review | Data-only `odcat_app` user |
 
+### Third review — 26 December 2026 (every module)
+
+Every controller and page was read again, then the site was run on a copy of the
+database and each page opened as each role. Pinned by `SystemAuditTest`.
+
+| # | Defect | Impact |
+|---|---|---|
+| 24 | Restoring a self-deleted account, or lifting a ban, always set it to approved | **Critical** — an unapproved hospital could approve itself by deleting and restoring its account |
+| 25 | A hospital waiting for approval could already use the clinical modules | **High** |
+| 26 | The allocation rank came from the request | **High** — an override could be recorded as a normal first choice, or name an unsuitable patient |
+| 27 | Nothing checked that an organ or a patient was already matched | **High** — two hospitals could promise one patient two organs; transplanted patients stayed in the pool |
+| 28 | A missing blood type counted as compatible | **High** — clinical safety |
+| 29 | Google sign-in put the session token in the address bar | **High** — it stayed in browser history; now a one-time code tied to the browser that asked |
+| 30 | The dashboard feed, activity log, hospital register and audit log were wider than the reader's role | **High** — names and emails across hospitals |
+| 31 | Public appeals trusted a user id | **Medium** — anyone could appeal as somebody else; submitting one also failed with a server error |
+| 32 | All guest rate limits shared one counter | **Medium** — loading public pages could block sign-up and password reset |
+| 33 | Recording any data cleared the whole cache | **Medium** — it wiped two-factor codes and sign-in limits in progress |
+| 34 | The data entry page signed its operator in as the new patient, gave every patient one password and lost the clinical fields | **High** — replaced by `/api/patient-records` |
+| 35 | Resubmitting a case after "more information needed" saved nothing | **Medium** |
+| 36 | Surgery bookings could be duplicated, put in the past or linked to the wrong organ | **Medium** |
+
 ## The two that mattered most
 
 ### Unguarded clinical approval

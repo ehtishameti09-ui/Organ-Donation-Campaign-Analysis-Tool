@@ -7,7 +7,7 @@ import {
 import { updateUserViaAPI, changePasswordViaAPI, requestTwoFactorSetupCode, confirmTwoFactorSetup, disableTwoFactor, getMeViaAPI, uploadDocumentsViaAPI } from '../utils/api';
 import { toCsv } from '../utils/csv';
 import { toast } from '../utils/toast';
-import { firstTextError } from '../utils/validation';
+import { firstTextError, passwordProblem } from '../utils/validation';
 import { ORGANS as ORGANS_LIST } from '../utils/organs';
 import Pagination, { usePagination } from './Pagination';
 import DocumentViewer from './DocumentViewer';
@@ -51,7 +51,7 @@ const RECIPIENT_DOCS = [
 ];
 
 
-const AccountSettings = ({ user, onUpdate, initialTab, onNavigate }) => {
+const AccountSettings = ({ user, onUpdate, initialTab, onNavigate, onAccountDeleted }) => {
   // Determine tabs based on role
   const getTabs = () => {
     const base = [
@@ -343,12 +343,8 @@ const AccountSettings = ({ user, onUpdate, initialTab, onNavigate }) => {
     if (pwdData.newPwd !== pwdData.confirmPwd) {
       toast('New passwords do not match.', 'error'); return;
     }
-    if (pwdData.newPwd.length < 8) {
-      toast('Password must be at least 8 characters.', 'error'); return;
-    }
-    if (!/(?=.*[A-Z])(?=.*[0-9])/.test(pwdData.newPwd)) {
-      toast('Password must contain uppercase letter and number.', 'error'); return;
-    }
+    const weak = passwordProblem(pwdData.newPwd);
+    if (weak) { toast(weak, 'error'); return; }
     try {
       await changePasswordViaAPI(user.id, pwdData.current, pwdData.newPwd);
       setPwdData({ current: '', newPwd: '', confirmPwd: '' });
@@ -549,6 +545,7 @@ const AccountSettings = ({ user, onUpdate, initialTab, onNavigate }) => {
       await userSelfDeleteAccount(user.id, deleteReason);
       toast('Account marked for deletion. You have 30 days to recover it.', 'info', 5000);
       setShowDeleteModal(false);
+      onAccountDeleted && onAccountDeleted(); // the server has already ended the session
     } catch (err) {
       toast(err.message || 'Account deletion failed.', 'error');
     } finally {
@@ -564,7 +561,7 @@ const AccountSettings = ({ user, onUpdate, initialTab, onNavigate }) => {
     if (appealError) { toast(appealError, 'error'); return; }
     setSubmittingAppeal(true);
     try {
-      await submitAppeal(user.id, appealText);
+      await submitAppeal(user.id, appealText, {}, 'case_rejection');
       toast('Appeal submitted successfully!', 'success');
       setShowAppealModal(false);
       setAppealText('');
@@ -652,7 +649,7 @@ const AccountSettings = ({ user, onUpdate, initialTab, onNavigate }) => {
             </div>
             <div>
               <div style={{ fontSize: '16px', fontWeight: '700', color: 'var(--text1)' }}>{user.name}</div>
-              <div style={{ fontSize: '13px', color: 'var(--text3)', textTransform: 'capitalize' }}>{user.role.replace('_', ' ')} • {user.email}</div>
+              <div style={{ fontSize: '13px', color: 'var(--text3)', textTransform: 'capitalize' }}>{user.role.replace('_', ' ')} • <span style={{ textTransform: 'none' }}>{user.email}</span></div>
               <span className={`badge ${user.status === 'approved' ? 'badge-green' : user.status === 'info_requested' ? 'badge-amber' : 'badge-blue'}`} style={{ marginTop: '6px' }}>
                 {user.status === 'approved' ? 'Active' : user.status === 'info_requested' ? 'Action Required' : user.status || 'Pending'}
               </span>
@@ -839,7 +836,7 @@ const AccountSettings = ({ user, onUpdate, initialTab, onNavigate }) => {
                 </div>
                 {pwdData.newPwd && (
                   <div style={{ marginTop: '6px', display: 'flex', gap: '6px' }}>
-                    {[pwdData.newPwd.length >= 8, /[A-Z]/.test(pwdData.newPwd), /[0-9]/.test(pwdData.newPwd), /[^A-Za-z0-9]/.test(pwdData.newPwd)].map((ok, i) => (
+                    {[pwdData.newPwd.length >= 12, /[A-Z]/.test(pwdData.newPwd), /[0-9]/.test(pwdData.newPwd), /[^A-Za-z0-9]/.test(pwdData.newPwd)].map((ok, i) => (
                       <div key={i} style={{ flex: 1, height: '3px', borderRadius: '2px', background: ok ? 'var(--accent)' : 'var(--border)' }}></div>
                     ))}
                   </div>

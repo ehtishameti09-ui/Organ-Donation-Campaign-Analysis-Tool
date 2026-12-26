@@ -18,6 +18,8 @@ use App\Rules\PersonName;
 
 class DocumentController extends Controller
 {
+    private const MAX_DOCUMENTS = 40;
+
     /**
      * POST /api/documents/upload — multi-file upload
      * Accepts: files[] + document_type (CSV) + optional user_id (admin uploading on behalf)
@@ -47,30 +49,38 @@ class DocumentController extends Controller
             }
         }
 
+        // A real set of papers is about a dozen files. The cap stops one account
+        // from filling the shared storage.
+        $kept = Document::where('user_id', $targetUserId)->where('document_type', '!=', $data['document_type'])->count();
+        if ($kept + count($data['files']) > self::MAX_DOCUMENTS) {
+            return response()->json(['message' => 'There is a limit of '.self::MAX_DOCUMENTS.' documents per account. Please delete one you no longer need first.'], 422);
+        }
+
         // A document type is single-slot: re-uploading a "Healthcare License"
-        // replaces the previous one rather than stacking duplicates. Remove the
-        // old files (storage + rows) for this user/type before saving the new set.
+        // replaces the previous one rather than stacking duplicates. The old
+        // ones go only once the new ones are safely stored, so a failed upload
+        // never leaves the person with nothing.
         $previous = Document::where('user_id', $targetUserId)
             ->where('document_type', $data['document_type'])
             ->get();
-        foreach ($previous as $old) {
-            $this->disk()->delete($old->file_path);
-            $old->delete();
-        }
-
         $saved = [];
         foreach ($data['files'] as $file) {
             $path = $file->store('documents/'.$targetUserId, $this->diskName()); // private disk
+            if (!$path) return response()->json(['message' => 'The file could not be stored. Please try again.'], 500);
             $doc = Document::create([
                 'user_id' => $targetUserId,
                 'document_type' => $data['document_type'],
-                'original_name' => $file->getClientOriginalName(),
+                'original_name' => mb_substr($file->getClientOriginalName(), -180),
                 'file_path' => $path,
                 'mime_type' => $file->getMimeType(),
                 'size' => $file->getSize(),
                 'status' => 'pending',
             ]);
             $saved[] = $doc;
+        }
+        foreach ($previous as $old) {
+            $this->disk()->delete($old->file_path);
+            $old->delete();
         }
 
         ActivityLogger::logAction($targetUserId, 'documents_uploaded', count($saved).' document(s) uploaded', [
@@ -147,9 +157,15 @@ class DocumentController extends Controller
         // Checked the actor's ROLE but never whose document it was, so any
         // hospital could approve or reject another hospital's patients' papers.
         $owner = User::find($document->user_id);
-        if (!$owner || ($denied = CaseScope::denyReview($authUser, $owner))) {
-            return response()->json(['message' => $denied ?? 'Document owner not found.'], 403);
-        }
+        // A hospital's own registration papers are the network's to review; every
+        // attempt by the super admin used to be refused by the patient rule.
+        $oversees = $authUser->role === 'super_admin' || ($authUser->role === 'admin' && !$authUser->linked_hospital_id);
+        $denied = match (true) {
+            !$owner => 'Document owner not found.',
+            $owner->role === 'hospital' && $owner->id !== $authUser->id => $oversees ? null : 'Only the super admin reviews hospital documents.',
+            default => CaseScope::denyReview($authUser, $owner),
+        };
+        if ($denied) return response()->json(['message' => $denied], 403);
 
         $data = $request->validate([
             'status' => ['required', 'in:approved,rejected'],
@@ -214,6 +230,14 @@ class DocumentController extends Controller
         // so they get the same hospital scoping as the case itself.
         $owner = User::find($ownerId);
         if (!$owner) abort(403, 'You do not have access to this document.');
+
+        // Supervision reads hospitals' papers, never a patient's: those are
+        // identity cards and blood reports.
+        $isPatient = in_array($owner->role, ['donor', 'recipient'], true);
+        if ($user->role === 'super_admin' && $isPatient) {
+            abort(403, 'Patient documents can only be opened by the patient and their hospital.');
+        }
+        if ($owner->role === 'hospital' && $user->role === 'admin' && !$user->linked_hospital_id) return;
 
         if ($denied = CaseScope::denyRead($user, $owner)) {
             abort(403, $denied);

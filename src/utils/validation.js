@@ -81,4 +81,14 @@ export const firstTextError = (checks) => {
 };
 
 /** Small inline message under a field. Renders nothing when there is no error. */
+/** Same rule as the server's StrongPassword. Returns an error message, or null. */
+export const passwordProblem = (pw = '') => {
+  if (pw.length < 12) return 'Password must be at least 12 characters long.';
+  if (!/[A-Z]/.test(pw)) return 'Password must contain at least one uppercase letter.';
+  if (!/[a-z]/.test(pw)) return 'Password must contain at least one lowercase letter.';
+  if (!/[0-9]/.test(pw)) return 'Password must contain at least one number.';
+  if (!/[^A-Za-z0-9]/.test(pw)) return 'Password must contain at least one special character.';
+  return null;
+};
+
 export const fieldErrorStyle = { color: 'var(--danger, #e15b64)', fontSize: '12px', marginTop: '4px', fontWeight: 500 };

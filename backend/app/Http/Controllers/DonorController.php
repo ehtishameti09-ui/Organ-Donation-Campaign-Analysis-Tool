@@ -48,14 +48,25 @@ class DonorController extends Controller
             return response()->json(['message' => 'Only donor accounts can complete donor registration.'], 403);
         }
 
+        // An approved case is changed from the dashboard and by the hospital.
+        // Registering again would put a listed patient back to "under review" and
+        // rewrite the details a match in progress was made on.
+        if ($user->status === 'approved') {
+            return response()->json(['message' => 'Your registration is already approved. Changes are made from your dashboard or by your hospital.'], 422);
+        }
+
+        if (is_array($request->input('pledged_organs'))) {
+            $request->merge(['pledged_organs' => array_map(fn ($o) => is_string($o) ? strtolower(trim($o)) : $o, $request->input('pledged_organs'))]);
+        }
         $data = $request->validate([
             'cnic' => ['required', 'regex:/^\d{5}-\d{7}-\d$/'],
-            'dob' => ['required', 'date', 'before:today'],
+            'dob' => ['required', 'date_format:Y-m-d', 'before:today', 'after:1900-01-01'],
             'gender' => ['required', Rule::in(['Male', 'Female', 'Other'])],
             'blood_type' => ['required', Rule::in(['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'])],
             'phone' => ['required', 'string', 'max:30', new \App\Rules\ValidPhone],
             'address' => ['required', 'string', 'max:500', MeaningfulText::freeText()],
             'pledged_organs' => ['required', 'array', 'min:1'],
+            'pledged_organs.*' => ['string', 'distinct', Rule::in(MyCaseController::PLEDGEABLE)],
             'donation_type' => ['required', Rule::in(['deceased', 'living', 'both'])],
             'family_informed' => ['required', 'boolean'],
             'next_of_kin' => ['nullable', 'string', 'max:191', new PersonName],
@@ -66,6 +77,12 @@ class DonorController extends Controller
             'emergency_contact_relation' => ['nullable', 'string', 'max:50', MeaningfulText::label()],
             'preferred_hospital_id' => ['required', 'integer', Rule::exists('users', 'id')->where('role', 'hospital')->where('status', 'approved')],
         ]);
+
+        if ($data['donation_type'] === 'living' && array_diff($data['pledged_organs'], MyCaseController::LIVING_DONATABLE)) {
+            return response()->json([
+                'message' => 'A living donor can give a kidney, part of the liver, or bone marrow. Choose "both" to also give other organs after death.',
+            ], 422);
+        }
 
         // Use date-only comparison (today() at midnight) to avoid timezone/time-of-day edge cases
         $dobDate = \Illuminate\Support\Carbon::createFromFormat('Y-m-d', $data['dob'])->startOfDay();
@@ -130,11 +147,19 @@ class DonorController extends Controller
             return response()->json(['message' => $denied], 403);
         }
 
+        if ($donor->banned || $donor->is_deleted) {
+            return response()->json(['message' => 'This account is banned or deleted. Lift that before reviewing the case.'], 422);
+        }
+        if ($donor->status === 'registered') {
+            return response()->json(['message' => 'This person has not submitted their registration yet.'], 422);
+        }
+
         $data = $request->validate([
             'action' => ['required', Rule::in(['approve', 'reject', 'request_info'])],
             'notes' => ['nullable', 'string', MeaningfulText::freeText()],
         ]);
 
+        $done = ['approve' => 'approved', 'reject' => 'rejected', 'request_info' => 'sent back for more information'][$data['action']];
         $statusMap = ['approve' => 'approved', 'reject' => 'rejected', 'request_info' => 'info_requested'];
         $verificationMap = ['approve' => 'approved', 'reject' => 'rejected', 'request_info' => 'under_review'];
 
@@ -157,22 +182,28 @@ class DonorController extends Controller
 
         Notification::create([
             'user_id' => $donor->id, 'type' => 'case_'.$data['action'],
-            'title' => 'Donor case '.$data['action'],
+            'title' => $data['action'] === 'request_info' ? 'Your hospital needs more information' : 'Donor case '.$done,
             'message' => $data['notes'] ?? 'Your case status has been updated.',
         ]);
-        ActivityLogger::logActivity('donor_'.$data['action'].'d', 'Donor '.$data['action'].'d', $donor->name, [
+        ActivityLogger::logActivity('donor_'.$data['action'].'d', 'Donor '.$done, $donor->name, [
             'user_id' => $donor->id, 'actor_id' => $request->user()->id,
+            'scope_hospital_id' => $donor->preferred_hospital_id,
             // Shown to the patient on their case timeline (never the reviewer's name).
             'metadata' => ['notes' => $data['notes'] ?? null],
         ]);
 
-        return response()->json(['message' => 'Donor case '.$data['action'].'d.']);
+        \App\Support\DataCache::bump();
+
+        return response()->json(['message' => 'Donor case '.$done.'.']);
     }
 
     /** POST /api/me/consent — sign consent form */
     public function signConsent(Request $request): JsonResponse
     {
         $user = $request->user();
+        if (!in_array($user->role, ['donor', 'recipient'], true)) {
+            return response()->json(['message' => 'Only donors and recipients sign this form.'], 403);
+        }
         $data = $request->validate([
             'full_name' => ['required', 'string', 'max:191', new PersonName],
             'cnic' => ['required', 'regex:/^\d{5}-\d{7}-\d$/'],

@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import { getEmployees, addEmployee, updateEmployee, toggleEmployeeStatus, getApprovedHospitals, capitalizeName, validateName, validateEmail, validatePhone } from '../utils/auth';
 import { toast } from '../utils/toast';
-import { firstTextError } from '../utils/validation';
+import { passwordProblem, firstTextError } from '../utils/validation';
 import Pagination, { usePagination } from './Pagination';
 import { useEmailField, EmailFieldError } from './EmailField';
 
@@ -126,10 +126,9 @@ const EmployeeManagement = ({ currentUser }) => {
         }, currentUser.id);
         toast('Employee updated successfully.', 'success');
       } else {
-        await addEmployee({
-          ...formData,
-          password: formData.password || 'Temp@1234',
-        }, currentUser.id);
+        const weak = passwordProblem(formData.password);
+        if (weak) { toast(weak, 'error'); return; }
+        await addEmployee(formData, currentUser.id);
         toast('Employee added successfully.', 'success');
       }
       await refresh();
@@ -387,9 +386,9 @@ const EmployeeManagement = ({ currentUser }) => {
               )}
               {!editingEmployee && (
                 <div className="form-group">
-                  <label className="form-label">Initial Password</label>
+                  <label className="form-label">Initial Password *</label>
                   <input className="form-input" type="password" autoComplete="new-password" value={formData.password}
-                    onChange={e => setFormData(p => ({ ...p, password: e.target.value }))} placeholder="Leave blank for Temp@1234" />
+                    onChange={e => setFormData(p => ({ ...p, password: e.target.value }))} placeholder="12+ characters: Aa, 1, #" required />
                 </div>
               )}
               <div style={{ display: 'flex', gap: '10px', marginTop: '20px' }}>

@@ -7,6 +7,8 @@ use App\Models\AllocationRun;
 use App\Models\CaseApproval;
 use App\Models\User;
 use App\Services\ActivityLogger;
+use App\Services\MatchState;
+use App\Support\DataCache;
 use App\Services\Notifier;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -432,7 +434,11 @@ class CaseApprovalController extends Controller
 
         $reoffered = null;
 
-        DB::transaction(function () use ($approval, $accept, $data, $user, $now, $elapsed, &$reoffered) {
+        $late = false;
+        DB::transaction(function () use ($approval, $accept, $data, $user, $now, $elapsed, &$reoffered, &$late) {
+            // Two answers sent together would each re-offer the organ.
+            if (CaseApproval::whereKey($approval->id)->lockForUpdate()->value('stage') !== 'offer') { $late = true; return; }
+
             $approval->forceFill([
                 'offer_responded_at' => $now,
                 'offer_response_by'  => $user->id,
@@ -453,6 +459,8 @@ class CaseApprovalController extends Controller
             $reoffered = $this->reofferToNextCandidate($approval, $user->id);
         });
 
+        if ($late) return response()->json(['message' => 'This offer has already been answered.'], 422);
+
         $fresh = $approval->fresh();
 
         if ($accept) {
@@ -468,7 +476,7 @@ class CaseApprovalController extends Controller
             ActivityLogger::logAction($user->id, 'case_offer_declined', $data['reason'], ['approval_id' => $fresh->id]);
         }
 
-        Cache::flush();
+        DataCache::bump();
 
         return response()->json([
             'data'      => $this->present($fresh, $side, true),
@@ -517,6 +525,11 @@ class CaseApprovalController extends Controller
             ->map(fn ($v) => (int) $v)
             ->all();
 
+        // An organ that is no longer there to give is not offered on.
+        $donor = User::with('donorProfile')->find($declined->donor_user_id);
+        if (MatchState::donorProblem($donor, strtolower((string) $declined->organ))) return null;
+        $busy = MatchState::busyRecipients();
+
         // Rank order, lowest first. The stored rows carry 'rank' but may not be
         // sorted, and an override can mean the declined case was not rank 1.
         usort($results, fn ($a, $b) => ($a['rank'] ?? PHP_INT_MAX) <=> ($b['rank'] ?? PHP_INT_MAX));
@@ -528,11 +541,7 @@ class CaseApprovalController extends Controller
             // Eligibility is re-checked at offer time, not trusted from the
             // snapshot: a candidate may have been banned, transplanted or
             // un-approved since the run.
-            $stillEligible = User::whereKey($uid)
-                ->where('role', 'recipient')
-                ->where('status', 'approved')
-                ->exists();
-            if (!$stillEligible) continue;
+            if (isset($busy[$uid]) || MatchState::recipientProblem(User::find($uid))) continue;
 
             $next = AllocationDecision::create([
                 'allocation_run_id'     => $run->id,
@@ -571,12 +580,12 @@ class CaseApprovalController extends Controller
         }
         if ($guard = $this->guardActionable($approval, 'doctor')) return $guard;
 
-        $approval->update([
+        if (!$this->advance($approval, 'doctor', [
             'doctor_id'          => $user->id,
             'doctor_approved_at' => now(),
             'doctor_notes'       => $data['notes'] ?? null,
             'stage'              => 'admin',
-        ]);
+        ])) return response()->json(['message' => 'This case has already moved on. Please refresh.'], 409);
 
         ActivityLogger::logActivity('case_approve', 'Doctor sign-off recorded',
             "Case #{$approval->id} cleared clinical review", ['actor_id' => $user->id]);
@@ -607,14 +616,14 @@ class CaseApprovalController extends Controller
 
         $now = now();
 
-        $approval->update([
+        if (!$this->advance($approval, 'admin', [
             'admin_id'           => $user->id,
             'admin_confirmed_at' => $now,
             'admin_notes'        => $data['notes'] ?? null,
             'stage'              => 'approved',
             'approved_at'        => $now,
-            'approval_seconds'   => max(0, $approval->allocated_at ? $approval->allocated_at->diffInSeconds($now) : 0),
-        ]);
+            'approval_seconds'   => (int) max(0, $approval->allocated_at ? $approval->allocated_at->diffInSeconds($now) : 0),
+        ])) return response()->json(['message' => 'This case has already moved on. Please refresh.'], 409);
 
         $this->announce($approval->fresh(), 'approved');
 
@@ -622,7 +631,7 @@ class CaseApprovalController extends Controller
             "Case #{$approval->id} approved for transplant", ['actor_id' => $user->id]);
         ActivityLogger::logAction($user->id, 'case_approved', 'Final approval confirmed', ['approval_id' => $approval->id]);
 
-        Cache::flush();
+        DataCache::bump();
 
         return response()->json(['data' => $this->present($approval->fresh(), $side, true)]);
     }
@@ -656,7 +665,7 @@ class CaseApprovalController extends Controller
             "Case #{$approval->id} was rejected at the approval board", ['actor_id' => $user->id]);
         ActivityLogger::logAction($user->id, 'case_rejected', $data['reason'], ['approval_id' => $approval->id]);
 
-        Cache::flush();
+        DataCache::bump();
 
         return response()->json(['data' => $this->present($approval->fresh(), $side, true)]);
     }
@@ -777,6 +786,18 @@ class CaseApprovalController extends Controller
             return response()->json(['message' => 'This case has already been closed.'], 422);
         }
 
+        // Consent and eligibility can change while a case waits. Signing must
+        // not go ahead for a donor who has since withdrawn.
+        $donor = User::with('donorProfile')->find($approval->donor_user_id);
+        $gone = match (true) {
+            $donor && ($donor->donorProfile?->withdrawn_at || $donor->banned || $donor->is_deleted || $donor->status === 'rejected')
+                => 'This donor has withdrawn or is no longer approved, so the case cannot go ahead. Please reject it with the reason.',
+            $approval->recipient_user_id && ($p = MatchState::recipientProblem(User::find($approval->recipient_user_id)))
+                => $p.' Please reject this case with the reason.',
+            default => null,
+        };
+        if ($gone) return response()->json(['message' => $gone], 422);
+
         if (!$approval->checklistComplete()) {
             $n = $approval->requiredOutstanding();
             return response()->json([
@@ -814,6 +835,16 @@ class CaseApprovalController extends Controller
         }
 
         return null;
+    }
+
+    /** Move the case on, but only if it is still where the caller saw it. */
+    private function advance(CaseApproval $approval, string $from, array $values): bool
+    {
+        return DB::transaction(function () use ($approval, $from, $values) {
+            if (CaseApproval::whereKey($approval->id)->lockForUpdate()->value('stage') !== $from) return false;
+
+            return $approval->update($values);
+        });
     }
 
     /** Tell the receiving hospital an organ is waiting on their answer. */

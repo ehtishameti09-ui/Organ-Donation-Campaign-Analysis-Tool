@@ -109,8 +109,9 @@ class AllocationService
             $organNeeded  = strtolower(trim($r['organ_needed'] ?? ''));
 
             if ($organ && $organNeeded !== strtolower($organ)) continue;
-            if (!empty($pledged) && !in_array($organNeeded, $pledged, true)) continue;
-            if ($donorBlood && $recBlood && !$this->bloodCompatible($donorBlood, $recBlood)) continue;
+            if (!in_array($organNeeded, $pledged, true)) continue;
+            // An unknown blood type is not a compatible one.
+            if (!$this->bloodCompatible($donorBlood, $recBlood)) continue;
 
             $breakdown = $this->score($r, $weights);
             $eligible[] = array_merge($r, [

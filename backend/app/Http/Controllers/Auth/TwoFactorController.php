@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Auth;
 use App\Http\Controllers\Controller;
 use App\Models\User;
 use App\Services\ActivityLogger;
+use App\Support\AccountStatus;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
@@ -54,11 +55,19 @@ class TwoFactorController extends Controller
         $user = $request->user();
         $expected = Cache::get('2fa:setup:'.$user->id);
 
+        $rlKey = '2fa-setup-verify:'.$user->id;
+        if (RateLimiter::tooManyAttempts($rlKey, 5)) {
+            Cache::forget('2fa:setup:'.$user->id);
+            return response()->json(['message' => 'Too many attempts. Request a new code in a few minutes.'], 429);
+        }
+
         if (!$expected || !hash_equals($expected, $data['code'])) {
+            RateLimiter::hit($rlKey, self::SETUP_TTL);
             return response()->json(['message' => 'Invalid or expired code.'], 422);
         }
 
         Cache::forget('2fa:setup:'.$user->id);
+        RateLimiter::clear($rlKey);
         $user->update(['two_factor_enabled' => true]);
 
         ActivityLogger::logAction($user->id, '2fa_enabled', 'Two-factor authentication enabled');
@@ -77,7 +86,10 @@ class TwoFactorController extends Controller
         ]);
 
         $user = $request->user();
-        if (!$user->password || !Hash::check($data['password'], $user->password)) {
+        if (!$user->password) {
+            return response()->json(['message' => 'Your account has no password yet. Sign out and choose one with "Forgot password", then try again.'], 422);
+        }
+        if (!Hash::check($data['password'], $user->password)) {
             return response()->json(['message' => 'Incorrect password.'], 422);
         }
 
@@ -114,8 +126,8 @@ class TwoFactorController extends Controller
         RateLimiter::hit($rlKey, self::RESEND_COOLDOWN);
 
         $user = User::find($payload['user_id']);
-        if (!$user) {
-            return response()->json(['message' => 'User not found.'], 404);
+        if (!$user || $user->banned || $user->is_deleted) {
+            return response()->json(['message' => 'Challenge expired. Please log in again.'], 410);
         }
 
         $code = (string) random_int(100000, 999999);
@@ -170,6 +182,9 @@ class TwoFactorController extends Controller
         if (!$user) {
             return response()->json(['message' => 'User not found.'], 404);
         }
+
+        // The account may have been banned or deleted since the code was sent.
+        if ($blocked = AccountStatus::blocked($user)) return $blocked;
 
         $user->update([
             'last_login_at' => now(),
