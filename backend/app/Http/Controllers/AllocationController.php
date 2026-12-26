@@ -10,11 +10,13 @@ use App\Models\BloodCompatibility;
 use App\Models\CaseApproval;
 use App\Models\DonorProfile;
 use App\Models\HospitalProfile;
+use App\Models\Notification;
 use App\Models\RecipientProfile;
 use App\Models\User;
 use App\Services\ActivityLogger;
 use App\Services\MatchState;
 use App\Services\PatientAvailability;
+use App\Support\AccountStatus;
 use App\Support\DataCache;
 use Illuminate\Validation\ValidationException;
 use App\Services\AllocationService;
@@ -116,7 +118,7 @@ class AllocationController extends Controller
                 AllocationPolicy::where('is_active', true)->update(['is_active' => false]);
             }
 
-            return AllocationPolicy::create([
+            $policy = AllocationPolicy::create([
                 'version'     => $data['version'],
                 'name'        => $data['name'],
                 'description' => $data['description'] ?? null,
@@ -124,6 +126,9 @@ class AllocationController extends Controller
                 'is_active'   => $activate,
                 'created_by'  => $request->user()->id,
             ]);
+            if ($activate) $this->tellHospitals($policy);
+
+            return $policy;
         });
 
         DataCache::bump();
@@ -137,8 +142,10 @@ class AllocationController extends Controller
     {
         $policy = DB::transaction(function () use ($id) {
             $policy = AllocationPolicy::findOrFail($id);
-            AllocationPolicy::where('is_active', true)->update(['is_active' => false]);
+            $changed = !$policy->is_active;
+            AllocationPolicy::where('is_active', true)->whereKeyNot($id)->update(['is_active' => false]);
             $policy->update(['is_active' => true]);
+            if ($changed) $this->tellHospitals($policy);
 
             return $policy;
         });
@@ -157,6 +164,30 @@ class AllocationController extends Controller
             ['actor_id' => $request->user()->id]);
         ActivityLogger::logAction($request->user()->id, 'allocation_policy', 'Allocation policy '.$what,
             ['policy_id' => $policy->id, 'weights' => $policy->weights]);
+    }
+
+    /**
+     * Every approved hospital, and its linked admins, ranks with the new policy
+     * from now on, so they are told. In the app only: no email for each hospital.
+     */
+    private function tellHospitals(AllocationPolicy $policy): void
+    {
+        $hospitals = User::with('hospitalProfile')->where('role', 'hospital')->get()
+            ->filter(fn (User $h) => AccountStatus::inGoodStanding($h))->pluck('id');
+        $admins = User::where('role', 'admin')->whereIn('linked_hospital_id', $hospitals)
+            ->where('banned', false)->where('is_deleted', false)->pluck('id');
+
+        $weights = collect($policy->weights)->map(fn ($w, $k) => "{$k} {$w}%")->implode(', ');
+        $row = [
+            'type'          => 'allocation_policy',
+            'title'         => 'New allocation policy in use',
+            'message'       => "{$policy->name} (version {$policy->version}) now ranks patients for every hospital. Weights: {$weights}. Run any earlier manual ranking again before allocating from it.",
+            'data'          => json_encode(['policy_id' => $policy->id]),
+            'is_persistent' => true,
+            'created_at'    => now(),
+            'updated_at'    => now(),
+        ];
+        Notification::insert($hospitals->concat($admins)->map(fn ($id) => ['user_id' => $id] + $row)->all());
     }
 
     /** POST /api/allocation/run — run allocation for a donor + organ */

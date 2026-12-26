@@ -489,7 +489,7 @@ database and each page opened as each role. Pinned by `SystemAuditTest`.
 | 34 | The data entry page signed its operator in as the new patient, gave every patient one password and lost the clinical fields | **High** — replaced by `/api/patient-records` |
 | 35 | Resubmitting a case after "more information needed" saved nothing | **Medium** |
 | 36 | Surgery bookings could be duplicated, put in the past or linked to the wrong organ | **Medium** |
-| 37 | Any hospital could change the allocation policy the whole network ranks with, or allocate from a run under another policy | **High** — now the super admin only; hospitals can read it and simulate |
+| 37 | Any hospital could change the allocation policy the whole network ranks with, or allocate from a run under another policy | **High** — now the super admin only; hospitals can read it and simulate, and are notified when it changes |
 
 ## The two that mattered most
 

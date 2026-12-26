@@ -350,6 +350,35 @@ class SystemAuditTest extends TestCase
         $this->decide($h, $donor, $r, ['allocation_run_id' => $again->json('run_id')])->assertStatus(201);
     }
 
+    public function test_approved_hospitals_are_told_when_the_policy_changes(): void
+    {
+        $this->policy();
+        $old = AllocationPolicy::where('is_active', true)->first();
+        $h = $this->hospital();
+        $admin = $this->user('admin', ['linked_hospital_id' => $h->id]);
+        $pending = $this->hospital(['status' => 'pending']);
+        $banned = $this->hospital(['banned' => true]);
+        $this->user('admin', ['linked_hospital_id' => $banned->id]);
+        $this->donor($h);
+        $super = $this->user('super_admin');
+        $told = fn () => \App\Models\Notification::where('type', 'allocation_policy')->orderBy('user_id')->pluck('user_id')->all();
+        $new = ['version' => 'T2', 'name' => 'Waiting time first',
+            'weights' => ['urgency' => 0, 'waiting' => 100, 'survival' => 0, 'age' => 0, 'distance' => 0]];
+
+        // Creating a version without using it, or activating the one in use, changes nothing for them.
+        $id = $this->actingAs($super, 'sanctum')->postJson('/api/allocation/policies', $new)->assertStatus(201)->json('data.id');
+        $this->actingAs($super, 'sanctum')->patchJson("/api/allocation/policies/{$old->id}/activate")->assertOk();
+        $this->assertTrue($old->fresh()->is_active);
+        $this->assertSame([], $told());
+
+        $this->actingAs($super, 'sanctum')->patchJson("/api/allocation/policies/{$id}/activate")->assertOk();
+        $this->assertSame([$h->id, $admin->id], $told());
+        $this->assertStringContainsString('Waiting time first (version T2)', $this->actingAs($h, 'sanctum')->getJson('/api/notifications')->assertOk()->getContent());
+
+        $this->actingAs($super, 'sanctum')->postJson('/api/allocation/policies', ['version' => 'T3', 'activate' => true] + $new)->assertStatus(201);
+        $this->assertCount(4, $told());
+    }
+
     public function test_an_organ_and_a_patient_are_each_matched_once(): void
     {
         $this->policy();
