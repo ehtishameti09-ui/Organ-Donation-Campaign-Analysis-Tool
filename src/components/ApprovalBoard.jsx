@@ -24,6 +24,7 @@ const STAGE_META = {
   admin:     { label: 'Final Sign-off', color: '#1a5c9e', hint: 'Awaiting admin confirmation' },
   approved:  { label: 'Approved',       color: '#0eb07a', hint: 'Cleared for transplant' },
   rejected:  { label: 'Rejected',       color: '#c5371f', hint: 'Closed — not cleared by the procuring hospital' },
+  released:  { label: 'Released',       color: '#8a6d3b', hint: 'Approved, then given up — organ passed on' },
   declined:  { label: 'Offer Declined', color: '#8a6d3b', hint: 'Receiving hospital declined — organ re-offered' },
 };
 
@@ -39,6 +40,7 @@ const FILTERS = [
   { id: 'doctor',      label: 'Doctor Review' },
   { id: 'admin',       label: 'Final Sign-off' },
   { id: 'approved',    label: 'Approved' },
+  { id: 'released',    label: 'Released' },
   { id: 'declined',    label: 'Declined' },
   { id: 'rejected',    label: 'Rejected' },
 ];
@@ -293,6 +295,7 @@ const ApprovalBoard = ({ currentUser }) => {
           <li><strong>Notification</strong> — the moment a case is approved or rejected, both the recipient and the donor are notified in-app and by email. These notices are marked persistent, so the nightly feed cleanup leaves them alone.</li>
           <li><strong>Timing</strong> — the clock starts at allocation and stops at approval. Those durations feed the hospital comparison in the Performance tab.</li>
           <li><strong>Reaching the patient</strong> — after approval the patient is asked to answer on their dashboard. If they stay silent, their hospital is alerted to phone them. Record every call on the case; <em>Reach Patient</em> lists everyone still to be reached, or who said they cannot come.</li>
+          <li><strong>Releasing the organ</strong> — if the patient says no, cannot be reached or is not fit for surgery, <em>Release organ to next patient</em> cancels the booking, keeps the patient on the waiting list and opens a new case for the next suitable patient. The organ's cold clock keeps running. It is always a person's decision, never automatic.</li>
         </ul>
 
         <p style={{ marginTop: '8px' }}><strong>Single vs. dual approval:</strong> dual (doctor + admin) is the default. A hospital or hospital admin can switch an individual case to single sign-off using the <em>Approval mode</em> toggle — useful where no doctor account is attached to the hospital. The toggle locks once a doctor has signed.</p>
@@ -418,7 +421,7 @@ const ApprovalBoard = ({ currentUser }) => {
                             <span style={{ fontSize: '11px', color: 'var(--text3)' }}>{done}/{tot}</span>
                           </div>
                         </td>
-                        <td><StageBadge stage={c.stage} /> <ContactBadge contact={c.patient_contact} /></td>
+                        <td><StageBadge stage={c.released ? 'released' : c.stage} /> {!c.released && <ContactBadge contact={c.patient_contact} />}</td>
                         <td style={{ fontSize: '12px', color: 'var(--text2)' }}>{humanDuration(c.elapsed_seconds)}</td>
                       </tr>
                     );
@@ -539,7 +542,7 @@ const CaseDetail = ({
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '12px' }}>
         <div>
           <div style={{ fontSize: '15px', fontWeight: '700' }}>
-            Case #{c.id} · <span style={{ textTransform: 'capitalize' }}>{c.organ || 'organ'}</span> <StageBadge stage={c.stage} />
+            Case #{c.id} · <span style={{ textTransform: 'capitalize' }}>{c.organ || 'organ'}</span> <StageBadge stage={c.released ? 'released' : c.stage} />
           </div>
           <div style={{ fontSize: '12px', color: 'var(--text3)', marginTop: '3px' }}>
             {c.recipient?.name || '—'} (recipient) ← {c.donor?.name || '—'} (donor)
@@ -622,13 +625,13 @@ const CaseDetail = ({
               <TrailStep
                 n="2" title="Doctor sign-off"
                 done={!!c.doctor_approved_at}
-                detail={c.doctor_approved_at ? `${c.doctor} · ${new Date(c.doctor_approved_at).toLocaleString()}` : 'Pending'}
+                detail={c.doctor_approved_at ? [c.doctor, new Date(c.doctor_approved_at).toLocaleString()].filter(Boolean).join(' · ') : 'Pending'}
               />
             )}
             <TrailStep
               n={c.requires_multi_user ? '3' : '2'} title="Final confirmation"
               done={!!c.admin_confirmed_at}
-              detail={c.admin_confirmed_at ? `${c.admin} · ${new Date(c.admin_confirmed_at).toLocaleString()}` : 'Pending'}
+              detail={c.admin_confirmed_at ? [c.admin, new Date(c.admin_confirmed_at).toLocaleString()].filter(Boolean).join(' · ') : 'Pending'}
             />
           </div>
 
@@ -664,12 +667,23 @@ const CaseDetail = ({
           {terminal ? (
             <div style={{
               padding: '10px 12px', borderRadius: '6px', fontSize: '12.5px',
-              background: c.stage === 'approved' ? '#f2fbf7' : c.stage === 'declined' ? '#fdf9f0' : '#fdf3f1',
-              border: `1px solid ${c.stage === 'approved' ? '#b8e6d2' : c.stage === 'declined' ? '#ead9b6' : '#f0c4bb'}`,
-              color: c.stage === 'approved' ? '#0a6e4d' : c.stage === 'declined' ? '#7a5610' : '#8f2716',
+              background: c.stage === 'approved' ? '#f2fbf7' : c.released || c.stage === 'declined' ? '#fdf9f0' : '#fdf3f1',
+              border: `1px solid ${c.stage === 'approved' ? '#b8e6d2' : c.released || c.stage === 'declined' ? '#ead9b6' : '#f0c4bb'}`,
+              color: c.stage === 'approved' ? '#0a6e4d' : c.released || c.stage === 'declined' ? '#7a5610' : '#8f2716',
             }}>
               {c.stage === 'approved' && <>✓ Approved. Donor and recipient have been notified.</>}
-              {c.stage === 'rejected' && (
+              {c.released && (
+                <>
+                  ↪ Released by {c.released.by || '—'} on {new Date(c.released.at).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}.
+                  <div style={{ marginTop: '4px', whiteSpace: 'pre-line' }}><strong>Reason:</strong> {c.rejection_reason}</div>
+                  <div style={{ marginTop: '4px', fontSize: '11.5px' }}>
+                    The patient stays on the waiting list.{c.side === 'donor' && (c.released.next_case_id
+                      ? ` The organ was offered to the next patient, case #${c.released.next_case_id}.`
+                      : ' The organ was not passed on automatically: run the allocation again, or record what happened to it in Organ Lifecycle.')}
+                  </div>
+                </>
+              )}
+              {c.stage === 'rejected' && !c.released && (
                 <>✕ Rejected by {c.rejected_by || '—'}.<div style={{ marginTop: '4px' }}><strong>Reason:</strong> {c.rejection_reason}</div></>
               )}
               {c.stage === 'declined' && (

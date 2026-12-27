@@ -201,6 +201,7 @@ Route::middleware(['auth:sanctum', 'verified.email', 'not.banned', 'audit'])->gr
     Route::post('/approvals/{id}/doctor-approve',[CaseApprovalController::class, 'doctorApprove'])->whereNumber('id')->name('approvals.doctor-approve');
     Route::post('/approvals/{id}/admin-confirm', [CaseApprovalController::class, 'adminConfirm'])->whereNumber('id')->name('approvals.admin-confirm');
     Route::post('/approvals/{id}/calls',         [CaseApprovalController::class, 'logCall'])->whereNumber('id')->name('approvals.calls');
+    Route::post('/approvals/{id}/release',       [CaseApprovalController::class, 'release'])->whereNumber('id')->name('approvals.release');
     Route::post('/approvals/{id}/reject',        [CaseApprovalController::class, 'reject'])->whereNumber('id')->name('approvals.reject');
 
     // Module 8 — Organ Lifecycle & Cold Chain. Same scoping contract as the

@@ -6,6 +6,9 @@ use App\Models\AllocationDecision;
 use App\Models\AllocationRun;
 use App\Models\CaseApproval;
 use App\Models\CaseContactCall;
+use App\Models\Organ;
+use App\Models\OrganEvent;
+use App\Models\SurgeryBooking;
 use App\Models\User;
 use App\Services\ActivityLogger;
 use App\Services\MatchState;
@@ -135,7 +138,7 @@ class CaseApprovalController extends Controller
             'donor:id,name,email,unique_id',
             'recipient:id,name,email,unique_id,phone', 'recipient.recipientProfile',
             'calls.caller:id,name', 'organRecord', 'bookings',
-            'doctor:id,name', 'admin:id,name', 'rejecter:id,name', 'offerResponder:id,name',
+            'doctor:id,name', 'admin:id,name', 'rejecter:id,name,role,linked_hospital_id', 'offerResponder:id,name',
             'hospital:id,name', 'recipientHospital:id,name',
             'decision:id,selected_rank,was_override,override_reason,created_at',
         ])->findOrFail($id);
@@ -194,7 +197,7 @@ class CaseApprovalController extends Controller
         $scope = $this->scope($request, false);
 
         $data = $request->validate([
-            'stage' => 'sometimes|in:checklist,offer,doctor,admin,approved,rejected,declined,open,awaiting_us,patient',
+            'stage' => 'sometimes|in:checklist,offer,doctor,admin,approved,rejected,declined,released,open,awaiting_us,patient',
             'side'  => 'sometimes|in:donor,recipient',
             'page'  => 'sometimes|integer|min:1',
             'limit' => 'sometimes|integer|min:1|max:100',
@@ -211,7 +214,7 @@ class CaseApprovalController extends Controller
 
         $q = CaseApproval::with([
             'donor:id,name,unique_id', 'recipient:id,name,unique_id',
-            'doctor:id,name', 'admin:id,name', 'rejecter:id,name',
+            'doctor:id,name', 'admin:id,name', 'rejecter:id,name,role,linked_hospital_id',
             'hospital:id,name', 'recipientHospital:id,name',
             'calls', 'organRecord', 'bookings',
         ])->when($scope !== null, $mine);
@@ -238,7 +241,7 @@ class CaseApprovalController extends Controller
         } elseif ($stage === 'patient') {
             $q->patientToReach()->when($scope !== null, fn ($w) => $w->forPatientHospital($scope));
         } elseif ($stage && !in_array($stage, ['open', 'awaiting_us'], true)) {
-            $q->where('stage', $stage);
+            $q->whereRaw(CaseApproval::STAGE_SQL.' = ?', [$stage]);
         }
 
         $limit = (int) ($data['limit'] ?? 20);
@@ -254,7 +257,7 @@ class CaseApprovalController extends Controller
 
         // Stage counts drive the filter chips — one grouped query, not seven.
         $counts = CaseApproval::when($scope !== null, $mine)
-            ->groupBy('stage')->selectRaw('stage, COUNT(*) as n')->pluck('n', 'stage');
+            ->groupBy('shown')->selectRaw(CaseApproval::STAGE_SQL.' as shown, COUNT(*) as n')->pluck('n', 'shown');
 
         // How many need THIS hospital to do something — the number worth badging.
         $awaitingUs = $scope === null ? 0 : CaseApproval::where(function ($w) use ($scope) {
@@ -467,7 +470,7 @@ class CaseApprovalController extends Controller
             $approval->stage = 'declined';
             $approval->save();
 
-            $reoffered = $this->reofferToNextCandidate($approval, $user->id);
+            $reoffered = $this->reofferToNextCandidate($approval);
         });
 
         if ($late) return response()->json(['message' => 'This offer has already been answered.'], 422);
@@ -514,7 +517,7 @@ class CaseApprovalController extends Controller
      * Candidates already tried for this run are skipped, so a chain of declines
      * walks steadily down the list instead of looping back to the top.
      */
-    private function reofferToNextCandidate(CaseApproval $declined, int $actorId): ?CaseApproval
+    private function reofferToNextCandidate(CaseApproval $declined, string $why = 'was declined by the receiving hospital'): ?CaseApproval
     {
         // Loaded FRESH, not reused from $declined->decision: findScoped() eager-loads
         // that relation with a column subset for the detail panel, which omits
@@ -569,7 +572,7 @@ class CaseApprovalController extends Controller
                 'decided_by'            => $decision->decided_by,
                 'hospital_id'           => $decision->hospital_id,
                 'status'                => 'confirmed',
-                'notes'                 => "Automatic re-offer after case #{$declined->id} was declined by the receiving hospital.",
+                'notes'                 => "Automatic re-offer after case #{$declined->id} {$why}.",
             ]);
 
             return self::openFor($next, $declined->donor_user_id, $declined->organ, $declined->id)
@@ -636,6 +639,7 @@ class CaseApprovalController extends Controller
             'approval_seconds'   => (int) max(0, $approval->allocated_at ? $approval->allocated_at->diffInSeconds($now) : 0),
         ])) return response()->json(['message' => 'This case has already moved on. Please refresh.'], 409);
 
+        $this->attachWaitingOrgan($approval, $user->id);
         $this->announce($approval->fresh(), 'approved');
 
         ActivityLogger::logActivity('case_approve', 'Transplant case approved',
@@ -727,6 +731,84 @@ class CaseApprovalController extends Controller
     }
 
     /**
+     * POST /api/approvals/{id}/release — give up an approved match so the organ
+     * can go to the next patient.
+     *
+     * Always a person's decision. A missed call or "I can't come" is often
+     * solvable, so nothing here happens on a timer.
+     */
+    public function release(Request $request, int $id): JsonResponse
+    {
+        $data = $request->validate([
+            'reason' => ['required', \Illuminate\Validation\Rule::in(array_keys(CaseApproval::RELEASE_REASONS))],
+            'note'   => ['required_if:reason,other', 'nullable', 'string', 'max:500', MeaningfulText::freeText()],
+        ], ['note.required_if' => 'Please describe the reason.']);
+
+        [$approval, $side] = $this->findScoped($request, $id, true);
+        $user = $request->user();
+        if (!in_array($user->role, ['hospital', 'admin', 'doctor'], true)) {
+            return response()->json(['message' => 'You cannot act on approval cases.'], 403);
+        }
+
+        $own = $this->looksAfterPatient($approval, $side);
+        $note = $own && !empty($data['note']) ? trim($data['note']) : null;
+
+        $result = DB::transaction(function () use ($approval, $own, $data, $note, $user) {
+            // Two staff pressing the button together must not offer the organ twice.
+            CaseApproval::whereKey($approval->id)->lockForUpdate()->first();
+            $approval->refresh()->load(['organRecord', 'bookings', 'calls']);
+            if (!$approval->isMatchLive()) {
+                return ['error' => 'This match can no longer be released: it is already closed, or the surgery has started.'];
+            }
+            $options = $this->releaseOptions($approval, $own);
+            if (!in_array($data['reason'], $options['reasons'], true)) {
+                return ['error' => $options['hint'] ?? 'That reason does not fit this case.'];
+            }
+
+            $label = CaseApproval::RELEASE_REASONS[$data['reason']];
+            $organ = $approval->organRecord;
+
+            $bookings = SurgeryBooking::where('status', 'scheduled')->where(fn ($q) => $q
+                ->where('case_approval_id', $approval->id)
+                ->when($organ, fn ($w) => $w->orWhere('organ_id', $organ->id)))->get();
+            foreach ($bookings as $b) $b->update(['status' => 'cancelled', 'cancel_reason' => "Match released: {$label}."]);
+
+            $approval->update([
+                'stage' => 'rejected', 'rejected_by' => $user->id, 'rejected_at' => now(),
+                'rejection_reason' => $label.($note ? "\n{$note}" : ''),
+            ]);
+
+            // The organ waits without a patient, its clock still running, until
+            // the next case is approved (attachWaitingOrgan).
+            $tooLate = false;
+            if ($organ) {
+                $tooLate = $organ->coldChain()['state'] === 'breached';
+                $organ->update(['case_approval_id' => null, 'allocation_decision_id' => null, 'recipient_user_id' => null, 'status' => 'available']);
+                OrganEvent::record($organ->id, 'released', 'Released from its match', "Case #{$approval->id}: {$label}.", $user->id);
+            }
+
+            return ['next' => $tooLate ? null : $this->reofferToNextCandidate($approval, 'was released after approval'),
+                'tooLate' => $tooLate, 'cancelled' => $bookings->count(), 'label' => $label];
+        });
+        if (isset($result['error'])) return response()->json(['message' => $result['error']], 422);
+
+        $fresh = $approval->fresh();
+        $this->announce($fresh, 'released');
+        $outcome = $this->notifyReleased($fresh, $result, $side);
+
+        ActivityLogger::logActivity('case_release', 'Organ released to the next patient',
+            "Case #{$fresh->id} was released after approval", ['actor_id' => $user->id]);
+        ActivityLogger::logAction($user->id, 'case_released', $result['label'].($note ? ". {$note}" : ''), [
+            'approval_id' => $fresh->id, 'next_approval_id' => $result['next']?->id, 'surgeries_cancelled' => $result['cancelled'],
+        ]);
+        DataCache::bump();
+
+        [$approval, $side] = $this->findScoped($request, $id, true);
+
+        return response()->json(['data' => $this->present($approval, $side, true), 'message' => $outcome]);
+    }
+
+    /**
      * GET /api/approvals/metrics — approval time tracking + hospital comparison (7.4).
      *
      * Reads the materialised approval_seconds column, so this is one grouped read
@@ -800,7 +882,7 @@ class CaseApprovalController extends Controller
 
         $pipeline = CaseApproval::when($scope !== null, fn ($q) => $q->where(function ($w) use ($scope) {
             $w->where('hospital_id', $scope)->orWhere('recipient_hospital_id', $scope);
-        }))->groupBy('stage')->selectRaw('stage, COUNT(*) as n')->pluck('n', 'stage');
+        }))->groupBy('shown')->selectRaw(CaseApproval::STAGE_SQL.' as shown, COUNT(*) as n')->pluck('n', 'shown');
 
         // Cross-hospital share is a genuine supervision metric and carries no
         // patient, so the supervisor tier sees it too.
@@ -903,6 +985,111 @@ class CaseApprovalController extends Controller
         });
     }
 
+    /**
+     * Which reasons this caller may release for now, and what is missing.
+     *
+     * The patient's hospital decides about its patient. The hospital holding the
+     * organ can take it back only when the patient has said no, or when nobody
+     * has reached them in the time allowed: otherwise it could take an organ
+     * away from another hospital's patient at will.
+     *
+     * @return array{reasons: array<int, string>, hint: ?string}
+     */
+    private function releaseOptions(CaseApproval $a, bool $own): array
+    {
+        $reached = $a->patient_response !== null || $a->calls->contains('outcome', 'answered');
+
+        if ($own) {
+            $tried = !$reached && $a->calls->contains('outcome', 'no_answer');
+
+            return [
+                'reasons' => array_values(array_diff(array_keys(CaseApproval::RELEASE_REASONS), $tried ? [] : ['unreachable'])),
+                'hint'    => $tried || $reached ? null : 'To release because the patient could not be reached, phone them and record the call first.',
+            ];
+        }
+
+        $minutes = (int) config('governance.organ_reclaim_minutes', 60);
+        if ($a->patient_response === 'cannot_come') return ['reasons' => ['said_no'], 'hint' => null];
+        if (!$reached && $a->approved_at?->lte(now()->subMinutes($minutes))) return ['reasons' => ['unreachable'], 'hint' => null];
+
+        return ['reasons' => [], 'hint' => "You can take the organ back if the patient says they cannot come, or if nobody has reached them {$minutes} minutes after approval."];
+    }
+
+    /**
+     * An organ released from an earlier match joins the case approved after it.
+     *
+     * Registering it a second time would restart its cold clock.
+     */
+    private function attachWaitingOrgan(CaseApproval $approval, int $actorId): void
+    {
+        if (!$approval->donor_user_id || !$approval->organ) return;
+
+        DB::transaction(function () use ($approval, $actorId) {
+            if (Organ::where('case_approval_id', $approval->id)->exists()) return;
+
+            $organ = Organ::where('hospital_id', $approval->hospital_id)->where('donor_user_id', $approval->donor_user_id)
+                ->where('organ_type', strtolower($approval->organ))->where('status', 'available')
+                ->whereNull('case_approval_id')->whereNull('recipient_user_id')
+                ->orderBy('recovered_at')->lockForUpdate()->first();
+            if (!$organ) return;
+
+            $organ->update([
+                'case_approval_id' => $approval->id, 'allocation_decision_id' => $approval->allocation_decision_id,
+                'recipient_user_id' => $approval->recipient_user_id, 'status' => 'allocated',
+            ]);
+            OrganEvent::record($organ->id, 'allocated', 'Linked to approved case',
+                "Case #{$approval->id} — cleared by the approval board.", $actorId);
+        });
+    }
+
+    /** Tell both hospitals what became of the organ. Returns the line for whoever pressed the button. */
+    private function notifyReleased(CaseApproval $a, array $result, string $side): string
+    {
+        $organ = $a->organ ? strtolower($a->organ) : 'organ';
+        $next = $result['next'];
+        $meta = ['approval_id' => $next?->id ?? $a->id, 'organ' => $a->organ, 'kind' => 'released'];
+        $cancelled = $result['cancelled'] ? ' The surgery booking has been cancelled.' : '';
+
+        $what = match (true) {
+            $next !== null     => "It has been offered to the next patient on the list, case #{$next->id}. Please complete the verification checklist now: the organ's clock has not stopped.",
+            $result['tooLate'] => 'Its cold storage limit has already passed, so it was not offered on. Please check it, and record it as expired or discarded.',
+            default            => 'No other suitable patient was found in this allocation run. Please run the allocation again for this donor now, or record what happens to the organ.',
+        };
+
+        $holder = User::find($a->hospital_id);
+        Notifier::notifyAndEmail($holder, 'organ_released', $next ? "Organ released to the next patient ({$organ})" : "URGENT: released organ has no patient ({$organ})",
+            "Case #{$a->id} has been released.{$cancelled}\n\nReason: {$result['label']}.\n\n{$what}", $meta);
+
+        if ($a->isCrossHospital() && $side === 'donor') {
+            Notifier::notifyAndEmail(User::find($a->recipient_hospital_id), 'organ_released', "Organ taken back by its hospital ({$organ})",
+                "The hospital holding the organ on case #{$a->id} has taken it back.{$cancelled}\n\nReason: {$result['label']}.\n\n"
+                .'Your patient has been told and is still on the waiting list. Please contact them to explain.',
+                ['approval_id' => $a->id, 'organ' => $a->organ, 'kind' => 'released']);
+        }
+
+        if ($side === 'donor') {
+            return $next ? "Released. The organ has been offered to the next patient, case #{$next->id}." : 'Released. '.$what;
+        }
+
+        return $next ? 'Released. The organ has been offered to the next patient on the list.'
+            : 'Released. The hospital holding the organ has been told that it needs a new patient.';
+    }
+
+    /** Who gave the match up, for display. A colleague is named; the other hospital is not. */
+    private function releasedBy(CaseApproval $a, string $side): array
+    {
+        $r = $a->rejecter;
+        $theirs = $r ? (int) ($r->role === 'hospital' ? $r->id : $r->linked_hospital_id) : null;
+        $byPatientSide = $theirs === $a->patientHospitalId();
+        $mine = $side === 'donor' ? (int) $a->hospital_id : (int) $a->recipient_hospital_id;
+
+        return [
+            'at'          => optional($a->rejected_at)?->toIso8601String(),
+            'by'          => $theirs === $mine ? $r?->name : ($byPatientSide ? 'the receiving hospital' : 'the hospital holding the organ'),
+            'next_case_id' => $side === 'donor' ? CaseApproval::where('reoffered_from_id', $a->id)->value('id') : null,
+        ];
+    }
+
     /** Tell the receiving hospital an organ is waiting on their answer. */
     private function notifyOfferSent(CaseApproval $approval): void
     {
@@ -983,6 +1170,21 @@ class CaseApprovalController extends Controller
 
             Notifier::notifyAndEmail($donor, 'case_declined', 'Update on a donation match',
                 "The {$organ} match associated with your record was not taken forward by the receiving centre. "
+                . 'Where possible the organ is offered to the next suitable patient.', $meta);
+
+            return;
+        }
+
+        if ($outcome === 'released') {
+            // The clinical reason is left for the hospital to explain in person.
+            Notifier::notifyAndEmail($recipient, 'match_ended', 'Update on your transplant match',
+                "Your {$organ} transplant will not go ahead this time, and this match has been closed. "
+                . "If you were given a surgery date, please do not travel for it.\n\n"
+                . 'You are still on the waiting list and can be matched again. '
+                . 'If you did not expect this, or your phone number has changed, please call your hospital now.', $meta);
+
+            Notifier::notifyAndEmail($donor, 'case_declined', 'Update on a donation match',
+                "The {$organ} match associated with your record could not go ahead. "
                 . 'Where possible the organ is offered to the next suitable patient.', $meta);
 
             return;
@@ -1090,8 +1292,11 @@ class CaseApprovalController extends Controller
             'doctor_approved_at'  => optional($a->doctor_approved_at)?->toIso8601String(),
             'admin'               => $isDonorSide ? optional($a->admin)->name : null,
             'admin_confirmed_at'  => optional($a->admin_confirmed_at)?->toIso8601String(),
-            'rejected_by'         => $isDonorSide ? optional($a->rejecter)->name : null,
-            'rejection_reason'    => $a->rejection_reason,
+            'rejected_by'         => $isDonorSide && !$a->isReleased() ? optional($a->rejecter)->name : null,
+            // A release note is the patient's own hospital's; the other side reads the reason only.
+            'rejection_reason'    => $a->isReleased() && !$this->looksAfterPatient($a, $side)
+                ? strtok((string) $a->rejection_reason, "\n") : $a->rejection_reason,
+            'released'            => $a->isReleased() ? $this->releasedBy($a, $side) : null,
             'offer_sent_at'       => optional($a->offer_sent_at)?->toIso8601String(),
             'offer_responded_at'  => optional($a->offer_responded_at)?->toIso8601String(),
             'offer_responded_by'  => $side === 'recipient' ? optional($a->offerResponder)->name : null,
@@ -1108,7 +1313,7 @@ class CaseApprovalController extends Controller
             'can_act'             => $isDonorSide && !$a->isTerminal() && $a->stage !== 'offer',
             'can_answer_offer'    => $side === 'recipient' && $a->stage === 'offer',
             'awaiting_offer'      => $a->stage === 'offer',
-            'patient_contact'     => $a->stage === 'approved' ? $this->patientContact($a, $side, $full) : null,
+            'patient_contact'     => $a->stage === 'approved' || $a->isReleased() ? $this->patientContact($a, $side, $full) : null,
         ];
 
         if ($full) {
@@ -1161,6 +1366,10 @@ class CaseApprovalController extends Controller
             'call_count'   => $a->calls->count(),
             'last_call'    => $last ? ['outcome' => $last->outcome, 'at' => $last->created_at->toIso8601String()] : null,
             'can_log_call' => $own && $live,
+            'release'      => $full && $live ? $this->releaseOptions($a, $own) + [
+                // Said before the button is pressed: a spoiled organ goes to nobody.
+                'too_late' => $a->organRecord?->coldChain()['state'] === 'breached',
+            ] : null,
         ];
 
         if ($full && $own) {

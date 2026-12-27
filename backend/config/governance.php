@@ -54,6 +54,12 @@ return [
     'patient_reply_minutes' => 30,
 
     /*
+     * How long the patient's own hospital has to reach them before the hospital
+     * holding the organ may take it back and offer it to the next patient.
+     */
+    'organ_reclaim_minutes' => 60,
+
+    /*
      |--------------------------------------------------------------------------
      | Module 8 — Cold ischemia limits (minutes)
      |--------------------------------------------------------------------------

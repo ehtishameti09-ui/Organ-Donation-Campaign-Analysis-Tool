@@ -1,8 +1,16 @@
 import { useState } from 'react';
-import { logPatientCallViaAPI } from '../utils/api';
+import { logPatientCallViaAPI, releaseMatchViaAPI } from '../utils/api';
 import { toast } from '../utils/toast';
 import { firstTextError } from '../utils/validation';
 import { CheckedInput } from './CheckedField';
+
+// Must match CaseApproval::RELEASE_REASONS.
+const RELEASE_REASONS = {
+  said_no: 'The patient said no or cannot come',
+  unreachable: 'The patient could not be reached',
+  unfit: 'The patient is not fit for surgery',
+  other: 'Another reason',
+};
 
 /** One short label for where an approved case stands with its patient. */
 export const contactState = (p) => {
@@ -24,6 +32,68 @@ export const ContactBadge = ({ contact }) => {
 };
 
 const at = (iso) => new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+
+/** Give the match up so the organ goes to the next patient. The server decides which reasons fit. */
+const ReleaseOrgan = ({ c, own, onUpdated }) => {
+  const { release, response } = c.patient_contact;
+  const [open, setOpen] = useState(false);
+  const [reason, setReason] = useState('');
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
+  const { reasons, hint } = release;
+  const chosen = reasons.includes(reason) ? reason : '';
+  const organ = c.organ || 'organ';
+
+  const submit = async () => {
+    const err = firstTextError([[note, 'Reason', { max: 500, required: chosen === 'other' }]]);
+    if ((note.trim() || chosen === 'other') && err) { toast(err, 'error'); return; }
+    setBusy(true);
+    try {
+      const r = await releaseMatchViaAPI(c.id, chosen, note.trim());
+      toast(r.message, 'success');
+      onUpdated(r.data);
+    } catch (e) {
+      toast(e.message, 'error');
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div style={{ borderTop: '1px solid var(--border)', marginTop: '12px', paddingTop: '10px' }}>
+      {!open ? (
+        <>
+          {reasons.length > 0 && <button className="btn btn-outline btn-sm" onClick={() => setOpen(true)}>Release organ to next patient</button>}
+          {reasons.length === 0 && hint && <div style={{ color: 'var(--text3)' }}>{hint}</div>}
+        </>
+      ) : (
+        <>
+          <div style={{ fontWeight: 700, marginBottom: '4px' }}>Release organ to next patient</div>
+          <p style={{ margin: '0 0 8px', color: 'var(--text2)', lineHeight: 1.6 }}>
+            This patient loses this {organ} but stays on the waiting list, and any booked surgery is cancelled.
+            {release.too_late
+              ? <strong style={{ color: '#c5371f' }}> The {organ} is past its cold storage limit, so it will not be offered to anyone else.</strong>
+              : ` The ${organ} is offered to the next suitable patient.`} This cannot be undone.
+          </p>
+          {response === 'ready' && <p style={{ margin: '0 0 8px', color: '#c5371f', fontWeight: 600 }}>This patient said they are ready. Speak to them before you release the {organ}.</p>}
+          <label className="form-label" htmlFor={`release-${c.id}`}>Reason</label>
+          <select id={`release-${c.id}`} className="form-input" value={chosen} onChange={(e) => setReason(e.target.value)} disabled={busy} style={{ width: '100%', fontSize: '12px', marginBottom: '8px' }}>
+            <option value="">Select a reason…</option>
+            {reasons.map((k) => <option key={k} value={k}>{RELEASE_REASONS[k]}</option>)}
+          </select>
+          {hint && <div style={{ color: 'var(--text3)', marginBottom: '8px' }}>{hint}</div>}
+          {own && (
+            <CheckedInput kind="text" label="Release note" max={500} className="form-input" value={note} onChange={(e) => setNote(e.target.value)}
+              placeholder={chosen === 'other' ? 'Describe the reason' : 'Note (optional), for your hospital only'} aria-label="Release note" disabled={busy} style={{ width: '100%', fontSize: '12px', marginBottom: '8px' }} />
+          )}
+          <div style={{ display: 'flex', gap: '7px', flexWrap: 'wrap' }}>
+            <button className="btn btn-danger btn-sm" disabled={busy || !chosen || (chosen === 'other' && !note.trim())} onClick={submit}>{busy ? 'Releasing…' : 'Release organ'}</button>
+            <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => setOpen(false)}>Keep this match</button>
+          </div>
+        </>
+      )}
+    </div>
+  );
+};
 
 /** Has the patient been reached? Their answer, their number, and the call log. */
 const PatientContact = ({ c, canWrite, onUpdated }) => {
@@ -88,6 +158,8 @@ const PatientContact = ({ c, canWrite, onUpdated }) => {
           </div>
         </div>
       )}
+
+      {p.release && canWrite && <ReleaseOrgan c={c} own={own} onUpdated={onUpdated} />}
 
       {own && p.calls.length > 0 && (
         <ul style={{ listStyle: 'none', margin: '10px 0 0', padding: 0 }}>

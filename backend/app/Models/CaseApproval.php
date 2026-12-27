@@ -167,6 +167,28 @@ class CaseApproval extends Model
         return self::PATIENT_REASONS[$this->patient_response_reason] ?? null;
     }
 
+    /** Why an approved match is given up. Must match PatientContact.jsx. */
+    public const RELEASE_REASONS = [
+        'said_no'     => 'The patient said no or cannot come',
+        'unreachable' => 'The patient could not be reached',
+        'unfit'       => 'The patient is not fit for surgery',
+        'other'       => 'Another reason',
+    ];
+
+    /**
+     * Approved, then given up so the organ could go to someone else.
+     *
+     * Stored as 'rejected' with its approval date kept. The board cannot reject
+     * a case it has already approved, so the two together mean only this.
+     */
+    public function isReleased(): bool
+    {
+        return $this->stage === 'rejected' && $this->approved_at !== null;
+    }
+
+    /** A given-up case is counted and filtered apart from a refused one. */
+    public const STAGE_SQL = "CASE WHEN stage = 'rejected' AND approved_at IS NOT NULL THEN 'released' ELSE stage END";
+
     /** Approved, and neither transplanted, called off, nor in theatre yet. */
     public function scopeMatchLive(Builder $q): Builder
     {

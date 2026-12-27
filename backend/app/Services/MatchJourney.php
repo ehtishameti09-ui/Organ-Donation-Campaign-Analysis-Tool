@@ -83,7 +83,7 @@ class MatchJourney
         foreach (self::cases($patient)->reverse() as $case) {
             $organ = self::organName($case->organ);
 
-            if ($case->stage !== 'approved') {
+            if ($case->stage !== 'approved' && !$case->isReleased()) {
                 $events[] = [self::decidedAt($case), "A possible {$organ} match did not go ahead", 'info', 'You are still on the waiting list.'];
                 continue;
             }
@@ -104,6 +104,10 @@ class MatchJourney
                 if ($b->status === 'cancelled') {
                     $events[] = [$b->updated_at, 'Surgery date cancelled', 'action', null];
                 }
+            }
+
+            if ($case->isReleased()) {
+                $events[] = [self::decidedAt($case), "Your {$organ} match did not go ahead", 'negative', 'You are still on the waiting list.'];
             }
 
             $record = $case->organRecord;

@@ -1196,6 +1196,12 @@ export const logPatientCallViaAPI = async (id, outcome, note = '') =>
     method: 'POST', body: { outcome, note }, fallback: 'Failed to record the call',
   });
 
+// Give up an approved match so the organ goes to the next patient.
+export const releaseMatchViaAPI = async (id, reason, note = '') =>
+  approvalRequest(`/${id}/release`, {
+    method: 'POST', body: { reason, note }, fallback: 'Failed to release the organ',
+  });
+
 export const rejectCaseViaAPI = async (id, reason) =>
   approvalRequest(`/${id}/reject`, {
     method: 'POST', body: { reason }, fallback: 'Failed to reject the case',
