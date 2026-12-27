@@ -65,9 +65,16 @@ const PageLoader = () => (
 function App() {
   const [currentUser, setCurrentUser] = useState(null);
   const [currentPage, setCurrentPage] = useState('dashboard');
-  // On a phone the full sidebar leaves no room for the page, so start with icons only.
+  // On a phone the menu slides over the page and starts closed.
   const isNarrow = () => typeof window !== 'undefined' && window.innerWidth <= 768;
   const [sidebarCollapsed, setSidebarCollapsed] = useState(isNarrow);
+  // Turning a tablet or shrinking the window must not leave the menu covering the page.
+  useEffect(() => {
+    const phone = window.matchMedia('(max-width: 768px)');
+    const follow = (e) => setSidebarCollapsed(e.matches);
+    phone.addEventListener('change', follow);
+    return () => phone.removeEventListener('change', follow);
+  }, []);
   const [showRegister, setShowRegister] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
   const [settingsTab, setSettingsTab] = useState(null);
@@ -837,14 +844,21 @@ function App() {
           </div>
         </aside>
 
+        {!sidebarCollapsed && <div className="sidebar-backdrop" onClick={() => setSidebarCollapsed(true)} aria-hidden="true" />}
+
         {/* Main Content */}
         <div className="main-wrap">
           <header id="topbar">
+            <button className="hamburger-btn" onClick={() => setSidebarCollapsed(false)} aria-label="Open menu">
+              <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" fill="none" strokeWidth="2" strokeLinecap="round">
+                <line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/>
+              </svg>
+            </button>
             <div className="topbar-breadcrumb">
               <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
                 <h2 style={{ marginBottom: 0 }}>{pageTitle}</h2>
                 {(currentUser.linkedHospitalName || (currentUser.role === 'hospital' && currentUser.hospitalName)) && (
-                  <span style={{
+                  <span className="topbar-hospital" style={{
                     display: 'inline-flex',
                     alignItems: 'center',
                     gap: '6px',
@@ -882,7 +896,7 @@ function App() {
                 <div className="user-chip-avatar" style={{ background: currentUser.role === 'super_admin' ? 'var(--danger)' : currentUser.role === 'admin' ? 'var(--warning)' : currentUser.role === 'hospital' ? '#7c5cbf' : currentUser.role === 'doctor' ? '#0891b2' : currentUser.role === 'auditor' ? '#a16207' : currentUser.role === 'data_entry' ? '#7c3aed' : 'var(--primary)' }}>
                   {initials}
                 </div>
-                <div>
+                <div className="user-chip-text">
                   <div className="user-chip-name">{currentUser.name.split(' ')[0]}</div>
                   <div style={{ fontSize: '10px', color: 'var(--text3)' }}>{getRoleLabel(currentUser.role)}</div>
                   {(currentUser.linkedHospitalName || (currentUser.role === 'hospital' && currentUser.hospitalName)) && (
@@ -897,7 +911,7 @@ function App() {
 
           {/* Hospital restricted access banner */}
           {isHospitalRestricted && (
-            <div style={{ background: 'var(--warning-light)', borderBottom: '1px solid var(--warning)', padding: '10px 24px', display: 'flex', alignItems: 'center', gap: '10px', fontSize: '13px', color: 'var(--warning)' }}>
+            <div style={{ background: 'var(--warning-light)', borderBottom: '1px solid var(--warning)', padding: '10px 24px', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '10px', fontSize: '13px', color: 'var(--warning)' }}>
               <span>⏳</span>
               <span style={{ fontWeight: '600' }}>
                 {currentUser.status === 'info_requested' ? 'Action Required:' : 'Pending Approval:'}

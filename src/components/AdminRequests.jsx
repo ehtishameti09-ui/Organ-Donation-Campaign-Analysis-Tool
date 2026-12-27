@@ -77,7 +77,7 @@ const HospitalAdminTabs = ({ currentUser, requests, onChange }) => {
   return (
     <div className="card">
       {/* Top-level tab bar */}
-      <div role="tablist" style={{
+      <div role="tablist" className="tabs-sm" style={{
         display: 'flex',
         gap: '4px',
         borderBottom: '1px solid var(--border)',
@@ -241,7 +241,7 @@ const HospitalManagedAdmins = ({ currentUser, embedded = false }) => {
       )}
 
       {/* Tab bar — matches the User Management pattern */}
-      <div role="tablist" style={{
+      <div role="tablist" className="tabs-sm" style={{
         display: 'flex',
         gap: '4px',
         borderBottom: '1px solid var(--border)',

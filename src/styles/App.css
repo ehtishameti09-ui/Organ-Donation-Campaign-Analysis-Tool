@@ -161,7 +161,7 @@ html, body, #root { height: 100%; font-family: var(--font); color: var(--text1);
 .form-input:focus { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(26,92,158,.1); }
 .form-input::placeholder { color: var(--text3); }
 .form-input-wrap { position: relative; }
-.form-input-wrap .form-input { padding-left: 38px; }
+.form-input-wrap:has(.form-input-icon) .form-input { padding-left: 38px; }
 /* When an eye / toggle icon is on the right, reserve enough space so the
    placeholder text is never hidden behind the icon. */
 .form-input-wrap:has(.form-input-toggle) .form-input { padding-right: 44px; }
@@ -1519,3 +1519,60 @@ table tr:hover td { background: var(--surface2); }
   border: 1px solid #fca5a5;
 }
 
+/* ========== SMALL SCREENS ========== */
+.topbar-breadcrumb { flex: 1; min-width: 0; }
+.topbar-actions { flex-shrink: 0; }
+/* Three lines of text must fit inside the 60px header. */
+.user-chip { padding: 4px 14px 4px 6px; }
+.user-chip-text { line-height: 1.3; }
+.user-chip-avatar { flex-shrink: 0; }
+.btn { flex-shrink: 0; max-width: 100%; }
+.sidebar-backdrop { display: none; }
+.badge { white-space: nowrap; }
+.form-hint { font-size: 11.5px; color: var(--text3); line-height: 1.5; margin: 5px 0 0; }
+
+/* Fixed multi-column layouts: one column, or two for short tiles. */
+@media (max-width: 700px) {
+  .stack-sm { grid-template-columns: minmax(0, 1fr) !important; }
+  .pairs-sm { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+}
+
+/* On a phone the menu slides over the page instead of squeezing it. */
+@media (max-width: 768px) {
+  #sidebar, #sidebar.collapsed {
+    position: fixed; inset: 0 auto 0 0; width: min(280px, 84vw); z-index: 900;
+    transition: transform .22s ease, visibility .22s; box-shadow: var(--shadow-lg);
+  }
+  #sidebar.collapsed { transform: translateX(-100%); visibility: hidden; box-shadow: none; }
+  .sidebar-backdrop { display: block; position: fixed; inset: 0; background: rgba(0,0,0,.4); z-index: 890; }
+  #topbar { gap: 12px; }
+  .hamburger-btn { flex-shrink: 0; color: var(--text1); }
+  .topbar-hospital, .topbar-breadcrumb p, .user-chip-text { display: none !important; }
+  .topbar-breadcrumb h2 { font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .user-chip { padding: 4px; }
+  .card-header { flex-wrap: wrap; gap: 10px; }
+}
+
+@media (max-width: 700px) {
+  /* Tiles in a grid are spaced by the grid, not by their own margin as well. */
+  .pairs-sm > .card, .stack-sm > .card { margin-bottom: 0; }
+  .btn { white-space: normal; }
+  /* Tabs keep one line; the buttons beside them move to a line of their own. */
+  .tab-row { flex-wrap: wrap; }
+  .tab-row > button { white-space: nowrap; }
+  .tab-row-side { margin-left: 0 !important; width: 100%; padding: 8px 0; flex-wrap: wrap; }
+  .tab-row-side > span { margin-right: auto; }
+  /* Registration steps: number above its label, four equal columns. */
+  .wizard-steps { align-items: flex-start !important; gap: 4px !important; }
+  .wizard-step { flex-direction: column; text-align: center; min-width: 0; }
+  .wizard-step-line { display: none; }
+  .modal-footer { flex-wrap: wrap; }
+  .tabs-sm { padding: 0 !important; gap: 0 !important; }
+  .tabs-sm > button { flex: 1; justify-content: center; padding: 10px 4px !important; gap: 5px !important; white-space: nowrap; font-size: 12px !important; }
+  .side-actions { align-items: flex-start !important; }
+  .side-actions > div { text-align: left !important; }
+  /* Title first, its buttons underneath, the close button always in the corner. */
+  .modal-header-tools { flex-wrap: wrap; gap: 10px; position: relative; }
+  .modal-header-tools > div:first-child { flex: 1 1 100%; padding-right: 44px; }
+  .modal-header-tools .modal-close { position: absolute; top: 16px; right: 16px; }
+}

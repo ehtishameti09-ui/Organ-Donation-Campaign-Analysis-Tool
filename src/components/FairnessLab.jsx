@@ -79,7 +79,7 @@ const FairnessLab = ({ currentUser }) => {
 
       {/* Controls */}
       <div className="card" style={{ marginBottom: '12px' }}>
-        <div style={{ display: 'grid', gridTemplateColumns: 'auto auto auto 1fr auto', gap: '12px', alignItems: 'end' }}>
+        <div className="stack-sm" style={{ display: 'grid', gridTemplateColumns: 'auto auto auto 1fr auto', gap: '12px', alignItems: 'end' }}>
           <div>
             <label className="form-label">Top K</label>
             <input type="number" min="1" max="50" className="form-input" style={{ width: '90px' }}
@@ -102,7 +102,7 @@ const FairnessLab = ({ currentUser }) => {
 
       {/* Summary cards */}
       {overview.summary && (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '10px', marginBottom: '14px' }}>
+        <div className="pairs-sm" style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '10px', marginBottom: '14px' }}>
           <SummaryCard label="Runs Analyzed" value={overview.summary.total_runs} />
           <SummaryCard
             label="Flagged Runs"
@@ -298,7 +298,7 @@ const RunDetail = ({ runId, k, threshold }) => {
         </div>
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '10px', marginBottom: '10px' }}>
+      <div className="stack-sm" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '10px', marginBottom: '10px' }}>
         <FairnessGroup title="Age" data={report.age_groups} color={SCORE_COLORS.age} />
         <FairnessGroup title="Gender" data={report.gender} color={SCORE_COLORS.gender} />
         <FairnessGroup title="Urgency Band" data={report.urgency_band} color={SCORE_COLORS.urgency} />

@@ -148,7 +148,7 @@ const SurgerySchedule = ({ currentUser }) => {
         <p style={{ marginTop: '8px' }}><strong>Utilization</strong> is booked time ÷ available time. Available time is an assumption, not a measurement: 12h/day per theatre, 8h/day per surgeon, 24h/day per ICU bed. Those are configurable, and the figures below state which were used.</p>
       </HelpPanel>
 
-      <div style={{ display: 'flex', gap: '6px', marginBottom: '12px', borderBottom: '1px solid var(--border)' }}>
+      <div className="tab-row" style={{ display: 'flex', gap: '6px', marginBottom: '12px', borderBottom: '1px solid var(--border)' }}>
         {[
           ...(supervisorOnly ? [] : [{ id: 'calendar', label: '🗓 Calendar' }]),
           { id: 'analytics', label: '📊 Utilization' },
@@ -160,7 +160,7 @@ const SurgerySchedule = ({ currentUser }) => {
             borderBottom: tab === t.id ? '2px solid var(--accent)' : '2px solid transparent', marginBottom: '-1px',
           }}>{t.label}</button>
         ))}
-        <div style={{ marginLeft: 'auto', alignSelf: 'center', display: 'flex', gap: '8px', alignItems: 'center' }}>
+        <div className="tab-row-side" style={{ marginLeft: 'auto', alignSelf: 'center', display: 'flex', gap: '8px', alignItems: 'center' }}>
           <span style={{ fontSize: '12px', color: loading ? 'var(--accent)' : 'var(--text3)' }}>
             {supervisorOnly ? '👁 All hospitals' : loading ? '⏳ Loading…' : readOnly ? '👁 Read-only' : `${resources.filter(r => r.is_active).length} active resources`}
           </span>
@@ -203,7 +203,7 @@ const SurgerySchedule = ({ currentUser }) => {
 
       {tab === 'calendar' && calendar && !supervisorOnly && (
         <>
-          <div className="card" style={{ marginBottom: '12px', padding: '10px 14px', display: 'flex', alignItems: 'center', gap: '10px' }}>
+          <div className="card" style={{ marginBottom: '12px', padding: '10px 14px', display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
             <button className="btn btn-outline" style={{ fontSize: '12px', padding: '4px 10px' }}
               onClick={() => setMonth(calendar.prev)}>← Prev</button>
             <div style={{ fontSize: '14px', fontWeight: '700', minWidth: '150px', textAlign: 'center' }}>{calendar.label}</div>
@@ -462,11 +462,11 @@ const UtilizationTab = ({ utilization, days, setDays }) => {
 
   return (
     <>
-      <div className="card" style={{ marginBottom: '12px', padding: '10px 14px', display: 'flex', alignItems: 'center', gap: '10px' }}>
+      <div className="card" style={{ marginBottom: '12px', padding: '10px 14px', display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
         <span style={{ fontSize: '12px', color: 'var(--text2)' }}>Window:</span>
         {[7, 30, 90].map(d => (
           <button key={d} onClick={() => setDays(d)} style={{
-            padding: '4px 12px', borderRadius: '14px', fontSize: '12px', cursor: 'pointer',
+            padding: '4px 12px', borderRadius: '14px', fontSize: '12px', cursor: 'pointer', whiteSpace: 'nowrap',
             border: `1px solid ${days === d ? 'var(--accent)' : 'var(--border)'}`,
             background: days === d ? 'var(--accent)' : 'transparent',
             color: days === d ? 'white' : 'var(--text2)',
@@ -477,7 +477,7 @@ const UtilizationTab = ({ utilization, days, setDays }) => {
         </div>
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '10px', marginBottom: '14px' }}>
+      <div className="pairs-sm" style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '10px', marginBottom: '14px' }}>
         {Object.entries(RESOURCE_META).map(([type, meta]) => {
           const t = byType[type];
           return (
@@ -653,7 +653,7 @@ const BookSurgeryModal = ({ date, resources, onClose, onDone }) => {
       <div className="card" style={{ maxWidth: '520px', width: '100%', maxHeight: '90vh', overflowY: 'auto' }} onClick={e => e.stopPropagation()}>
         <div style={{ fontSize: '15px', fontWeight: '700', marginBottom: '14px' }}>Schedule surgery</div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', marginBottom: '10px' }}>
+        <div className="stack-sm" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', marginBottom: '10px' }}>
           <div>
             <label className="form-label">Start</label>
             <CheckedInput kind="date" label="The start" min={`${today()}T00:00`} max={`${today(729)}T23:59`} type="datetime-local" className="form-input" value={start} onChange={e => setStart(e.target.value)}
@@ -680,7 +680,7 @@ const BookSurgeryModal = ({ date, resources, onClose, onDone }) => {
           {active(resources.surgeon).map(r => <option key={r.id} value={r.id}>{r.name} ({r.code})</option>)}
         </select>
 
-        <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: '10px', marginBottom: '10px' }}>
+        <div className="stack-sm" style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: '10px', marginBottom: '10px' }}>
           <div>
             <label className="form-label">ICU bed (optional)</label>
             <select className="form-input" value={icuBedId} onChange={e => setIcuBedId(e.target.value)}
@@ -782,13 +782,13 @@ const ResourcesModal = ({ resources, canWrite, onClose, onChanged }) => {
       display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '20px',
     }} onClick={onClose}>
       <div className="card" style={{ maxWidth: '620px', width: '100%', maxHeight: '90vh', overflowY: 'auto' }} onClick={e => e.stopPropagation()}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '14px' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px' }}>
           <div style={{ fontSize: '15px', fontWeight: '700' }}>Surgical resources</div>
           <button className="btn btn-outline" onClick={onClose} style={{ padding: '3px 9px', fontSize: '12px' }}>✕</button>
         </div>
 
         {canWrite && (
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1.6fr 0.9fr auto', gap: '8px', alignItems: 'end', marginBottom: '16px' }}>
+          <div className="stack-sm" style={{ display: 'grid', gridTemplateColumns: '1fr 1.6fr 0.9fr auto', gap: '8px', alignItems: 'end', marginBottom: '16px' }}>
             <div>
               <label className="form-label">Type</label>
               <select className="form-input" value={type} onChange={e => setType(e.target.value)} style={{ width: '100%' }} disabled={busy}>

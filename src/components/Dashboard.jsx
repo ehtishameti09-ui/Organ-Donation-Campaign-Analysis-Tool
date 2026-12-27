@@ -358,7 +358,7 @@ const HospitalCasesPanel = ({ hospitalId, hospitalUser }) => {
                       <h4 style={{ fontSize: '12px', textTransform: 'uppercase', color: 'var(--primary)', letterSpacing: '.5px', marginBottom: '10px' }}>
                         {isGuardianCase ? 'Patient (Child) Information' : 'Patient Information'}
                       </h4>
-                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', fontSize: '13px' }}>
+                      <div className="stack-sm" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', fontSize: '13px' }}>
                         {[
                           [isGuardianCase ? 'Patient Name (Child)' : 'Name', patientDisplayName],
                           [isGuardianCase ? "Child's CNIC / B-Form" : 'CNIC', selectedCase.cnic],
@@ -381,7 +381,7 @@ const HospitalCasesPanel = ({ hospitalId, hospitalUser }) => {
                     {isGuardianCase && (
                       <div style={{ marginBottom: '20px' }}>
                         <h4 style={{ fontSize: '12px', textTransform: 'uppercase', color: 'var(--primary)', letterSpacing: '.5px', marginBottom: '10px' }}>Guardian (Account Holder)</h4>
-                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', fontSize: '13px' }}>
+                        <div className="stack-sm" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', fontSize: '13px' }}>
                           {[
                             ['Guardian Name', selectedCase.guardianName || selectedCase.name],
                             ['Relationship to Patient', selectedCase.guardianRelationship],
@@ -556,7 +556,7 @@ const HospitalCasesPanel = ({ hospitalId, hospitalUser }) => {
                   <h4 style={{ fontSize: '12px', textTransform: 'uppercase', color: 'var(--primary)', letterSpacing: '.5px', marginBottom: '10px' }}>
                     Select Action
                   </h4>
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '8px', marginBottom: '12px' }}>
+                  <div className="stack-sm" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '8px', marginBottom: '12px' }}>
                     {[
                       { id: 'approve', label: '✓ Approve', color: 'var(--accent)' },
                       { id: 'request_info', label: '📋 Request Info', color: 'var(--warning)' },
@@ -1004,7 +1004,7 @@ const Dashboard = ({ user, onNavigate, onUserUpdated }) => {
           )}
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: '16px', marginBottom: '20px' }}>
+        <div className="stack-sm" style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: '16px', marginBottom: '20px' }}>
           <div className="card">
             <div className="card-header">
               <div className="card-title">Performance Trends</div>
@@ -1032,7 +1032,7 @@ const Dashboard = ({ user, onNavigate, onUserUpdated }) => {
           </div>
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px', marginBottom: '20px' }}>
+        <div className="stack-sm" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px', marginBottom: '20px' }}>
           <div className="card">
             <div className="card-header">
               <div className="card-title">Recent Activity</div>
@@ -1139,7 +1139,7 @@ const Dashboard = ({ user, onNavigate, onUserUpdated }) => {
           <StatCard value={new Date(user.registrationDate).getFullYear()} label="Member Since" color="purple" change="Active member" direction="up"
             icon={<><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></>} />
         </div>
-        <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: '16px', marginBottom: '20px' }}>
+        <div className="stack-sm" style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: '16px', marginBottom: '20px' }}>
           <div className="card">
             <div className="card-header">
               <div className="card-title">Performance Trends</div>
@@ -1241,6 +1241,22 @@ const Dashboard = ({ user, onNavigate, onUserUpdated }) => {
 
   if (user.role === 'recipient') {
     return <RecipientDashboard user={user} onNavigate={onNavigate} onUserUpdated={onUserUpdated} />;
+  }
+
+  // ---- HOSPITAL: signed up, details not sent yet ----
+  if (user.role === 'hospital') {
+    return (
+      <div className="card" style={{ textAlign: 'center', padding: '40px 24px' }}>
+        <div style={{ fontSize: '48px', marginBottom: '12px' }}>🏥</div>
+        <h3 style={{ fontSize: '18px', fontWeight: '700', marginBottom: '8px' }}>Complete your hospital registration</h3>
+        <p style={{ fontSize: '13px', color: 'var(--text2)', maxWidth: '400px', margin: '0 auto 20px' }}>
+          Send your hospital's details so the super admin can review and approve the account.
+        </p>
+        <button className="btn btn-primary" onClick={() => onNavigate?.('complete-hospital-registration')}>
+          Continue registration
+        </button>
+      </div>
+    );
   }
 
   return null;

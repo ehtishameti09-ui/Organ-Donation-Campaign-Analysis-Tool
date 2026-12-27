@@ -118,12 +118,12 @@ const AuditorDashboard = ({ currentUser }) => {
   return (
     <div>
       {/* Banner */}
-      <div style={{ background: 'linear-gradient(135deg, #1a5c9e 0%, #0f3f70 100%)', borderRadius: 'var(--radius-lg)', padding: '24px 28px', marginBottom: '24px', color: '#fff', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+      <div style={{ background: 'linear-gradient(135deg, #1a5c9e 0%, #0f3f70 100%)', borderRadius: 'var(--radius-lg)', padding: '24px 28px', marginBottom: '24px', color: '#fff', display: 'flex', flexWrap: 'wrap', gap: '12px', justifyContent: 'space-between', alignItems: 'center' }}>
         <div>
           <div style={{ fontSize: '20px', fontWeight: '700', marginBottom: '4px' }}>Audit Dashboard</div>
           <div style={{ fontSize: '13px', opacity: .8 }}>Read-only system overview. All data is view-only for compliance and auditing.</div>
         </div>
-        <div style={{ padding: '8px 16px', background: 'rgba(255,255,255,.15)', borderRadius: 'var(--radius)', fontSize: '12px', fontWeight: '600' }}>
+        <div style={{ padding: '8px 16px', background: 'rgba(255,255,255,.15)', borderRadius: 'var(--radius)', fontSize: '12px', fontWeight: '600', whiteSpace: 'nowrap' }}>
           Read-Only Access
         </div>
       </div>

@@ -438,7 +438,7 @@ const RecipientManagement = ({ currentUser }) => {
       {showModal && selectedRecipient && (
         <div className="modal-overlay show" onClick={e => e.target === e.currentTarget && setShowModal(false)}>
           <div className="modal" style={{ maxWidth: '700px', width: '95%' }}>
-            <div className="modal-header">
+            <div className="modal-header modal-header-tools">
               <div>
                 <h3>Case Management — {selectedRecipient.name}</h3>
                 <div style={{ fontSize: '12px', color: 'var(--text3)', marginTop: '2px' }}>{selectedRecipient.email}</div>
@@ -518,7 +518,7 @@ const RecipientManagement = ({ currentUser }) => {
               })()}
 
               {/* Clinical Fields */}
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginBottom: '16px' }}>
+              <div className="stack-sm" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginBottom: '16px' }}>
                 <div>
                   <label className="form-label">Organ Needed *</label>
                   <select className="form-select" value={caseForm.organNeeded} onChange={e => handleFormChange('organNeeded', e.target.value)}>
@@ -551,7 +551,7 @@ const RecipientManagement = ({ currentUser }) => {
               </div>
 
               {/* Scoring */}
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '12px', marginBottom: '16px' }}>
+              <div className="stack-sm" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '12px', marginBottom: '16px' }}>
                 <div>
                   <label className="form-label">Urgency Score (1–10)</label>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>

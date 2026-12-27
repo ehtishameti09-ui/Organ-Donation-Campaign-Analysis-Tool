@@ -69,11 +69,11 @@ const PakistanConsentForm = ({ userType, name, onAccept, onDecline }) => {
   return (
     <div style={{ background: '#fff', borderRadius: 'var(--radius-lg)', overflow: 'hidden', border: '1px solid var(--border)' }}>
       <div style={{ background: 'linear-gradient(135deg, #014421 0%, #0c6b3a 100%)', color: '#fff', padding: '20px 24px' }}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', marginBottom: '8px' }}>
           <div style={{ fontSize: '11px', fontWeight: '700', color: 'rgba(255,255,255,.8)', letterSpacing: '1px' }}>
             ODCAT · ORGAN DONATION CAMPAIGN ANALYSIS TOOL
           </div>
-          <div style={{ background: 'rgba(255,255,255,.15)', padding: '4px 10px', borderRadius: '999px', fontSize: '10px', fontWeight: '700' }}>
+          <div style={{ background: 'rgba(255,255,255,.15)', padding: '4px 10px', borderRadius: '999px', fontSize: '10px', fontWeight: '700', whiteSpace: 'nowrap', flexShrink: 0 }}>
             PRE-REGISTRATION
           </div>
         </div>
@@ -254,7 +254,7 @@ const PakistanConsentForm = ({ userType, name, onAccept, onDecline }) => {
         >
           ⬇ Download to sign offline
         </button>
-        <div style={{ display: 'flex', gap: '10px' }}>
+        <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
           <button className="btn btn-ghost" onClick={onDecline}>Decline</button>
           <button className="btn btn-primary" onClick={handleAccept} disabled={!canSign}
             style={{ opacity: canSign ? 1 : 0.5 }}>
@@ -747,13 +747,13 @@ const DonorRecipientWizard = ({ user, onComplete, onCancel, mode = 'new' }) => {
 
       {/* Step indicator */}
       <div className="card" style={{ marginBottom: '16px', padding: '16px 24px' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', justifyContent: 'space-between' }}>
+        <div className="wizard-steps" style={{ display: 'flex', alignItems: 'center', gap: '8px', justifyContent: 'space-between' }}>
           {stepLabels.map((label, i) => {
             const stepNum = i + 1;
             const isActive = currentStep === stepNum;
             const isDone = currentStep > stepNum;
             return (
-              <div key={label} style={{ flex: 1, display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <div key={label} className="wizard-step" style={{ flex: 1, display: 'flex', alignItems: 'center', gap: '8px' }}>
                 <div style={{
                   width: '32px', height: '32px', borderRadius: '50%',
                   background: isDone ? 'var(--accent)' : isActive ? 'var(--primary)' : 'var(--surface3)',
@@ -769,7 +769,7 @@ const DonorRecipientWizard = ({ user, onComplete, onCancel, mode = 'new' }) => {
                   <div style={{ fontSize: '13px', fontWeight: isActive ? '700' : '500', color: isActive ? 'var(--primary)' : 'var(--text2)' }}>{label}</div>
                 </div>
                 {i < stepLabels.length - 1 && (
-                  <div style={{ flex: 1, height: '2px', background: isDone ? 'var(--accent)' : 'var(--border)', marginLeft: '8px' }}></div>
+                  <div className="wizard-step-line" style={{ flex: 1, height: '2px', background: isDone ? 'var(--accent)' : 'var(--border)', marginLeft: '8px' }}></div>
                 )}
               </div>
             );
@@ -800,7 +800,7 @@ const DonorRecipientWizard = ({ user, onComplete, onCancel, mode = 'new' }) => {
           {!isDonor && (
             <div style={{ marginBottom: '24px' }}>
               <h4 style={{ fontSize: '13px', textTransform: 'uppercase', color: 'var(--primary)', letterSpacing: '.5px', marginBottom: '12px' }}>Who is this account for?</h4>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+              <div className="stack-sm" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
                 {[
                   { v: 'personal', icon: '🧑', t: 'Personal account', d: 'I am the patient and I am registering for myself (adult).' },
                   { v: 'guardian', icon: '👨‍👩‍👧', t: 'Parent / Guardian account', d: "I am registering on behalf of a child or dependent who needs a transplant." },

@@ -640,7 +640,7 @@ const AccountSettings = ({ user, onUpdate, initialTab, onNavigate, onAccountDele
             </div>
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
+          <div className="stack-sm" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
             <div className="form-group">
               <label className="form-label">Full Name *</label>
               <CheckedInput kind="name" label="Name" maxLength={60} className="form-input" value={profileData.name}
@@ -1237,7 +1237,7 @@ const AccountSettings = ({ user, onUpdate, initialTab, onNavigate, onAccountDele
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: '14px', marginBottom: '20px' }}>
             {rolePrefs.map(item => (
-              <div key={item.key} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '14px', border: '1px solid var(--border)', borderRadius: 'var(--radius)' }}>
+              <div key={item.key} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '14px', padding: '14px', border: '1px solid var(--border)', borderRadius: 'var(--radius)' }}>
                 <div>
                   <div style={{ fontSize: '14px', fontWeight: '600', color: 'var(--text1)' }}>{item.label}</div>
                   <div style={{ fontSize: '12px', color: 'var(--text3)', marginTop: '2px' }}>{item.desc}</div>
@@ -1249,7 +1249,7 @@ const AccountSettings = ({ user, onUpdate, initialTab, onNavigate, onAccountDele
                   aria-label={item.label}
                   onClick={() => setNotifPrefs(p => ({ ...p, [item.key]: !p[item.key] }))}
                   style={{
-                    width: '44px',
+                    flexShrink: 0, width: '44px',
                     height: '24px',
                     borderRadius: '12px',
                     background: notifPrefs[item.key] ? 'var(--primary)' : 'var(--border)',
@@ -1344,7 +1344,7 @@ const AccountSettings = ({ user, onUpdate, initialTab, onNavigate, onAccountDele
                   <div className="card-title">Account Activity Log</div>
                   <div className="card-sub">{actionLogs.length} actions on file · download a copy for your records</div>
                 </div>
-                <div style={{ display: 'flex', gap: '8px' }}>
+                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
                   <button
                     className={`btn btn-sm ${showActivityLog ? 'btn-primary' : 'btn-outline'}`}
                     onClick={() => setShowActivityLog(v => !v)}

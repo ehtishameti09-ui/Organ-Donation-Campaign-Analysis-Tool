@@ -110,7 +110,7 @@ export const PolicyVersions = ({ policies, onChange, canManage = false }) => {
       {canManage && showCreate && (
         <div className="card" style={{ marginBottom: '16px', borderLeft: '3px solid var(--primary)' }}>
           <div className="card-header"><div className="card-title">New Policy Version</div></div>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginBottom: '12px' }}>
+          <div className="stack-sm" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginBottom: '12px' }}>
             <div>
               <label className="form-label">Version *</label>
               <CheckedInput kind="code" max={30} className="form-input" placeholder="e.g. 2.0-pediatric"
@@ -128,7 +128,7 @@ export const PolicyVersions = ({ policies, onChange, canManage = false }) => {
               value={newPolicy.description} onChange={e => setNewPolicy({ ...newPolicy, description: e.target.value })} />
           </div>
           <label className="form-label">Weights (must total 100)</label>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: '10px', marginBottom: '8px' }}>
+          <div className="pairs-sm" style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: '10px', marginBottom: '8px' }}>
             {['urgency', 'waiting', 'survival', 'age', 'distance'].map(k => (
               <div key={k}>
                 <div style={{ fontSize: '11px', color: 'var(--text2)', textTransform: 'capitalize', marginBottom: '4px' }}>{k}</div>
@@ -162,7 +162,7 @@ export const PolicyVersions = ({ policies, onChange, canManage = false }) => {
           }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '12px' }}>
               <div style={{ flex: 1 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '4px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '2px 10px', marginBottom: '4px' }}>
                   <strong>{p.version}</strong>
                   <span style={{ fontSize: '14px' }}>{p.name}</span>
                   {p.is_active && <span className="badge badge-green">ACTIVE</span>}

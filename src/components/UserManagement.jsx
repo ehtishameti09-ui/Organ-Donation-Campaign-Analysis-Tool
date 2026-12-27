@@ -557,7 +557,7 @@ const UserManagement = ({ currentUser }) => {
                             </div>
                             <div style={{ fontSize: '11px', color: 'var(--accent)', marginTop: '2px' }}>✓ Approved</div>
                           </div>
-                          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '8px' }}>
+                          <div className="side-actions" style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '8px' }}>
                             <button
                               type="button"
                               className="btn btn-sm btn-outline"
@@ -675,7 +675,7 @@ const UserManagement = ({ currentUser }) => {
         </div>
 
         {/* Tab bar */}
-        <div role="tablist" style={{
+        <div role="tablist" className="tabs-sm" style={{
           display: 'flex',
           gap: '4px',
           borderBottom: '1px solid var(--border)',
@@ -1111,7 +1111,7 @@ const UserManagement = ({ currentUser }) => {
                     return <span className={`badge ${cls}`} style={{ marginLeft: '8px', fontSize: '10px' }}>{lbl}</span>;
                   })()}
                 </div>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px 16px' }}>
+                <div className="stack-sm" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px 16px' }}>
                   {[
                     ['Registration #', selectedRegistration.registrationNumber],
                     ['License #', selectedRegistration.licenseNumber],
@@ -1250,7 +1250,7 @@ const UserManagement = ({ currentUser }) => {
                   <div style={{ fontSize: '11px', textTransform: 'uppercase', color: 'var(--primary)', letterSpacing: '.5px', fontWeight: '700', marginBottom: '10px' }}>
                     Select Action
                   </div>
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '8px', marginBottom: '14px' }}>
+                  <div className="stack-sm" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '8px', marginBottom: '14px' }}>
                     {[
                       { id: 'approve', label: '✓ Approve', color: 'var(--accent)' },
                       { id: 'info', label: '📋 Request Info', color: 'var(--warning)' },
@@ -1534,7 +1534,7 @@ const UserManagement = ({ currentUser }) => {
             </div>
             <div className="modal-body">
               {/* Timeline Info */}
-              <div style={{
+              <div className="stack-sm" style={{
                 display: 'grid',
                 gridTemplateColumns: '1fr 1fr',
                 gap: '12px',

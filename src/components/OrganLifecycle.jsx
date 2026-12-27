@@ -249,7 +249,7 @@ const OrganLifecycle = ({ currentUser }) => {
         <p style={{ marginTop: '8px', color: 'var(--text3)', fontSize: '12px' }}>This page refreshes itself every 60 seconds so an organ crossing a threshold surfaces without a manual reload.</p>
       </HelpPanel>
 
-      <div style={{ display: 'flex', gap: '6px', marginBottom: '12px', borderBottom: '1px solid var(--border)' }}>
+      <div className="tab-row" style={{ display: 'flex', gap: '6px', marginBottom: '12px', borderBottom: '1px solid var(--border)' }}>
         {[
           ...(supervisorOnly ? [] : [{ id: 'registry', label: `🧊 Registry${atRisk.length ? ` (${atRisk.length} at risk)` : ''}` }]),
           { id: 'analytics', label: '📊 Utilization' },
@@ -261,7 +261,7 @@ const OrganLifecycle = ({ currentUser }) => {
             borderBottom: tab === t.id ? '2px solid var(--accent)' : '2px solid transparent', marginBottom: '-1px',
           }}>{t.label}</button>
         ))}
-        <div style={{ marginLeft: 'auto', alignSelf: 'center', display: 'flex', gap: '8px', alignItems: 'center' }}>
+        <div className="tab-row-side" style={{ marginLeft: 'auto', alignSelf: 'center', display: 'flex', gap: '8px', alignItems: 'center' }}>
           <span style={{ fontSize: '12px', color: loading ? 'var(--accent)' : 'var(--text3)' }}>
             {supervisorOnly ? '👁 All hospitals' : loading ? '⏳ Loading…' : readOnly ? '👁 Read-only' : `${total} organ${total === 1 ? '' : 's'}`}
           </span>
@@ -440,7 +440,7 @@ const OrganDetail = ({ o, busy, canWrite, onClose, onStatus, onNote }) => {
         </div>
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: '1.3fr 1fr', gap: '18px' }}>
+      <div className="stack-sm" style={{ display: 'grid', gridTemplateColumns: '1.3fr 1fr', gap: '18px' }}>
         {/* Timeline (8.3) */}
         <div>
           <div style={{ fontSize: '13px', fontWeight: '700', marginBottom: '10px' }}>Lifecycle timeline</div>
@@ -560,7 +560,7 @@ const UtilizationTab = ({ metrics, loading }) => {
 
   return (
     <>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '10px', marginBottom: '14px' }}>
+      <div className="pairs-sm" style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '10px', marginBottom: '14px' }}>
         <SummaryCard
           label="Utilization Rate" value={util === null ? '—' : `${util}%`}
           sub={`${totals.transplanted} of ${rates.closed_cases} closed`}
@@ -584,7 +584,7 @@ const UtilizationTab = ({ metrics, loading }) => {
         <p style={{ marginTop: '8px' }}><strong>Mean cold ischemia</strong> is measured across completed transplants only, and is the best single indicator of whether the cold chain is being run tightly.</p>
       </HelpPanel>
 
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginBottom: '14px' }}>
+      <div className="stack-sm" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginBottom: '14px' }}>
         <div className="card">
           <div style={{ fontSize: '13px', fontWeight: '700', marginBottom: '10px' }}>Live cold-chain risk</div>
           {Object.entries(CHAIN_META).map(([state, meta]) => {
@@ -608,7 +608,7 @@ const UtilizationTab = ({ metrics, loading }) => {
         <div className="card">
           <div style={{ fontSize: '13px', fontWeight: '700', marginBottom: '10px' }}>Cold ischemia achieved</div>
           {ischemia.samples ? (
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3,1fr)', gap: '10px' }}>
+            <div className="pairs-sm" style={{ display: 'grid', gridTemplateColumns: 'repeat(3,1fr)', gap: '10px' }}>
               {[['Mean', ischemia.mean_minutes], ['Median', ischemia.median_minutes], ['Worst', ischemia.max_minutes]].map(([l, v]) => (
                 <div key={l}>
                   <div style={{ fontSize: '11px', color: 'var(--text3)', textTransform: 'uppercase' }}>{l}</div>

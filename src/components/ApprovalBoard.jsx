@@ -564,7 +564,7 @@ const CaseDetail = ({
 
       <PatientContact key={c.id} c={c} canWrite={isDoctor || isAdminSide} onUpdated={onContactUpdated} />
 
-      <div style={{ display: 'grid', gridTemplateColumns: '1.5fr 1fr', gap: '16px' }}>
+      <div className="stack-sm" style={{ display: 'grid', gridTemplateColumns: '1.5fr 1fr', gap: '16px' }}>
         {/* Checklist */}
         <div>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
@@ -908,7 +908,7 @@ const PerformanceTab = ({ metrics, loading }) => {
 
   return (
     <>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '10px', marginBottom: '14px' }}>
+      <div className="pairs-sm" style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '10px', marginBottom: '14px' }}>
         <SummaryCard label="Cases Approved" value={n.approved} sub={`across ${n.hospitals} hospital${n.hospitals === 1 ? '' : 's'}`} />
         <SummaryCard label="Network Median" value={humanDuration(n.median_seconds)} sub="allocation → approval" />
         <SummaryCard

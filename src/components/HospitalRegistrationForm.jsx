@@ -93,7 +93,7 @@ const HospitalRegistrationForm = ({ user, onComplete }) => {
           <CheckedInput kind="label" label="Hospital name" max={191} className="form-input" value={data.hospitalName} onChange={update('hospitalName')} placeholder="e.g. Aga Khan University Hospital" />
         </div>
 
-        <div className="grid2" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+        <div className="grid2" style={{ display: 'grid', gap: '12px' }}>
           <div className="form-group">
             <label className="form-label">Registration # (PMDC) *</label>
             <CheckedInput kind="hospitalNumber" className="form-input" value={data.registrationNumber} onChange={update('registrationNumber')} placeholder="e.g. PMDC-AKU-1985-001" />
@@ -104,7 +104,7 @@ const HospitalRegistrationForm = ({ user, onComplete }) => {
           </div>
         </div>
 
-        <div className="grid2" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+        <div className="grid2" style={{ display: 'grid', gap: '12px' }}>
           <div className="form-group">
             <label className="form-label">Contact Person *</label>
             <CheckedInput kind="name" label="Contact person" maxLength={60} className="form-input" value={data.contactPerson} onChange={e => setData(d => ({ ...d, contactPerson: capitalizeName(e.target.value) }))} placeholder="e.g. Dr. Sara Iqbal" />

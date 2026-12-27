@@ -1206,7 +1206,7 @@ export const RecipientDashboard = ({ user, onNavigate, onUserUpdated }) => {
             how urgent the need is, time already waited, and how far the organ has to travel. The rules are the same for
             everyone, and each decision is checked for fairness.
           </p>
-          <button className="btn btn-ghost btn-sm" style={{ marginTop: '10px', paddingLeft: 0 }} onClick={() => onNavigate?.('portal')}>
+          <button className="btn btn-ghost btn-sm" style={{ marginTop: '10px' }} onClick={() => onNavigate?.('portal')}>
             See the figures on the public portal →
           </button>
         </Section>

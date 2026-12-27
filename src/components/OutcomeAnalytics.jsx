@@ -690,7 +690,7 @@ const OutcomeAnalytics = ({ currentUser }) => {
                 )}
                 <CentreComparisonChart hospitals={dashboard.hospitals} />
                 <table style={{ width: '100%', fontSize: '12px', borderCollapse: 'collapse' }}>
-                  <thead><tr><th style={{ textAlign: 'left', padding: '7px' }}>Centre</th><th style={{ textAlign: 'center' }}>Transplants</th><th style={{ textAlign: 'center' }}>Patient</th><th style={{ textAlign: 'center' }}>Graft</th><th style={{ textAlign: 'center' }}>Complications</th></tr></thead>
+                  <thead><tr><th style={{ textAlign: 'left', padding: '7px' }}>Centre</th><th style={{ textAlign: 'center', padding: '7px' }}>Transplants</th><th style={{ textAlign: 'center', padding: '7px' }}>Patient</th><th style={{ textAlign: 'center', padding: '7px' }}>Graft</th><th style={{ textAlign: 'center', padding: '7px' }}>Complications</th></tr></thead>
                   <tbody>{(dashboard.hospitals || []).map((h, i) => {
                     const outcomeCell = rate => (
                       <td style={{ textAlign: 'center', padding: '7px' }}>
@@ -703,7 +703,7 @@ const OutcomeAnalytics = ({ currentUser }) => {
                     return (
                       <tr key={`${h.hospital_id ?? 'network'}-${i}`} style={{ borderTop: '1px solid var(--border)', background: h.is_network ? 'var(--primary-light)' : 'transparent', fontWeight: h.is_network ? '700' : '400' }}>
                         <td style={{ padding: '7px' }}>{h.hospital_name}</td>
-                        <td style={{ textAlign: 'center' }}>{h.transplants}</td>
+                        <td style={{ textAlign: 'center', padding: '7px' }}>{h.transplants}</td>
                         {outcomeCell(h.patient_survival)}
                         {outcomeCell(h.graft_survival)}
                         {outcomeCell(h.complication_rate)}

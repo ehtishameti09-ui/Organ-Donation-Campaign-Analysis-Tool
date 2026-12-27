@@ -586,7 +586,7 @@ const DonorManagement = ({ currentUser }) => {
               </div>
 
               {/* Donor Info */}
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginBottom: '16px' }}>
+              <div className="stack-sm" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginBottom: '16px' }}>
                 {[
                   { label: 'Blood Type', val: selectedDonor.bloodType || '—' },
                   { label: 'Age', val: selectedDonor.age || '—' },
@@ -721,7 +721,7 @@ const DonorManagement = ({ currentUser }) => {
             </div>
 
             <div className="modal-footer">
-              <button className="btn btn-ghost" onClick={() => setShowModal(false)}>Cancel</button>
+              <button className="btn btn-ghost btn-sm" onClick={() => setShowModal(false)}>Cancel</button>
               {appealByDonor[selectedDonor.id] ? (() => {
                 const ap = appealByDonor[selectedDonor.id];
                 const rejectingAdminId = ap.original_admin_id || ap.originalAdminId;

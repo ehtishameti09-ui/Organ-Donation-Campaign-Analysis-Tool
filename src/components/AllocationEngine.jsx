@@ -230,7 +230,7 @@ const RunTab = ({ donors, onRunComplete }) => {
           <div className="card-title">Run Allocation</div>
           <div className="card-sub">Select donor + organ → engine applies active policy weights</div>
         </div>
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr auto', gap: '12px', alignItems: 'start' }}>
+        <div className="stack-sm" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr auto', gap: '12px', alignItems: 'start' }}>
           <div>
             <label className="form-label">Donor</label>
             <select className="form-input" value={selectedDonor} onChange={e => { setSelectedDonor(e.target.value); setSelectedOrgan(''); }}>
@@ -540,7 +540,7 @@ const SimulationTab = ({ runs }) => {
           <div className="card-title">🔬 Allocation Simulation Mode</div>
           <div className="card-sub">Pick a historical run, override weights, see how rankings shift</div>
         </div>
-        <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr 1fr 1fr 1fr auto', gap: '10px', alignItems: 'end' }}>
+        <div className="pairs-sm" style={{ display: 'grid', gridTemplateColumns: '2fr 1fr 1fr 1fr 1fr auto', gap: '10px', alignItems: 'end' }}>
           <div>
             <label className="form-label">Historical Run</label>
             <select className="form-input" value={selectedRunId} onChange={e => setSelectedRunId(e.target.value)}>
@@ -720,7 +720,7 @@ const HistoryTab = ({ runs }) => {
               <button className="modal-close" onClick={() => setSelectedRun(null)}>×</button>
             </header>
             <div className="modal-body">
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginBottom: '16px' }}>
+              <div className="stack-sm" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginBottom: '16px' }}>
                 <div style={{ padding: '10px', background: 'var(--surface2)', borderRadius: '6px' }}>
                   <div style={{ fontSize: '11px', color: 'var(--text3)' }}>Policy Snapshot</div>
                   <strong>{selectedRun.policy?.version} — {selectedRun.policy?.name}</strong>

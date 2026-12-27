@@ -79,7 +79,7 @@ const CompatibilityPanel = () => {
   return (
     <div>
       <div className="card" style={{ marginBottom: '12px' }}>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '12px' }}>
+        <div className="pairs-sm" style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '12px' }}>
           <Stat label="Total Pairs" value={totalCount} />
           <Stat label="Compatible Pairs" value={compatibleCount} accent="#0eb07a" />
           <Stat label="Incompatible Pairs" value={totalCount - compatibleCount} accent="#c5371f" />
@@ -154,7 +154,7 @@ const HospitalDistancesPanel = () => {
   return (
     <div>
       <div className="card" style={{ marginBottom: '12px' }}>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '12px' }}>
+        <div className="pairs-sm" style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '12px' }}>
           <Stat label="Hospitals on Map" value={data.hospitals.length} />
           <Stat label="Urban" value={urban} accent="#1a5c9e" />
           <Stat label="Rural" value={rural} accent="#0eb07a" />
@@ -260,7 +260,7 @@ const OverrideAnalyticsPanel = () => {
   return (
     <div>
       <div className="card" style={{ marginBottom: '12px' }}>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '12px' }}>
+        <div className="pairs-sm" style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '12px' }}>
           <Stat label="Total Decisions" value={summary.total_decisions} />
           <Stat label="Confirmed Rank-1" value={summary.total_decisions - summary.overrides} accent="#0eb07a" />
           <Stat label="Overrides" value={summary.overrides} accent="#e8900a" />
@@ -268,7 +268,7 @@ const OverrideAnalyticsPanel = () => {
         </div>
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginBottom: '12px' }}>
+      <div className="stack-sm" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginBottom: '12px' }}>
         <div className="card">
           <div className="card-header">
             <div className="card-title">Top Overriding Users</div>
