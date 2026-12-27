@@ -60,6 +60,16 @@ class User extends Authenticatable implements MustVerifyEmail
         ];
     }
 
+    /**
+     * The ID that stands for a patient on reports, in lists and between
+     * hospitals. The first records, all from 2026, were saved without one, so
+     * theirs is worked out the same way every time; later ones are stored.
+     */
+    public function patientCode(string $prefix): string
+    {
+        return $this->unique_id ?: sprintf('%s-2026-%04d', $prefix, $this->id);
+    }
+
     public function hospitalProfile(): HasOne { return $this->hasOne(HospitalProfile::class); }
     public function donorProfile(): HasOne { return $this->hasOne(DonorProfile::class); }
     public function recipientProfile(): HasOne { return $this->hasOne(RecipientProfile::class); }

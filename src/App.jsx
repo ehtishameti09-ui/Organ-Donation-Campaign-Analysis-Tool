@@ -32,6 +32,7 @@ const AdminRequests      = lazy(() => import('./components/AdminRequests'));
 const HospitalRegistrationForm = lazy(() => import('./components/HospitalRegistrationForm'));
 const VerifyEmail = lazy(() => import('./components/VerifyEmail'));
 import './styles/App.css';
+import { initials } from './utils/identity';
 
 /**
  * The OAuth callback query string, captured at module load.
@@ -551,7 +552,7 @@ function App() {
   };
 
   const navItems = getNavItems();
-  const initials = currentUser.name.split(' ').map(n => n[0]).join('').substring(0, 2).toUpperCase();
+  const userInitials = initials(currentUser.name);
 
   const isHospitalRestricted = currentUser.role === 'hospital' &&
     (currentUser.status === 'pending' || currentUser.status === 'info_requested');
@@ -816,7 +817,7 @@ function App() {
 
           <div className="sidebar-footer">
             <div className="user-info">
-              <div className="user-avatar">{initials}</div>
+              <div className="user-avatar">{userInitials}</div>
               <div className="user-details">
                 <div className="user-name">{currentUser.name}</div>
                 <div className="user-role">{getRoleLabel(currentUser.role)}</div>
@@ -894,7 +895,7 @@ function App() {
 
               <div className="user-chip" onClick={() => navigateTo('settings')} style={{ cursor: 'pointer' }} title="Account Settings">
                 <div className="user-chip-avatar" style={{ background: currentUser.role === 'super_admin' ? 'var(--danger)' : currentUser.role === 'admin' ? 'var(--warning)' : currentUser.role === 'hospital' ? '#7c5cbf' : currentUser.role === 'doctor' ? '#0891b2' : currentUser.role === 'auditor' ? '#a16207' : currentUser.role === 'data_entry' ? '#7c3aed' : 'var(--primary)' }}>
-                  {initials}
+                  {userInitials}
                 </div>
                 <div className="user-chip-text">
                   <div className="user-chip-name">{currentUser.name.split(' ')[0]}</div>

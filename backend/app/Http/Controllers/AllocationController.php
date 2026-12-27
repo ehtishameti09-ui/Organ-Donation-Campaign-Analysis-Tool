@@ -39,7 +39,7 @@ class AllocationController extends Controller
     {
         $r = $decision->recipient;
         if ($r && (int) $r->preferred_hospital_id !== $hospitalId) {
-            $r->setAttribute('name', $r->unique_id ?: "REC-{$r->id}");
+            $r->setAttribute('name', $r->patientCode('REC'));
             $r->setAttribute('email', null);
             $r->setAttribute('identity_withheld', true);
         }
@@ -774,7 +774,7 @@ class AllocationController extends Controller
                 // candidate without either naming them.
                 'name'                => $sameHospital ? $u->name : null,
                 'email'               => $sameHospital ? $u->email : null,
-                'match_code'          => $u->unique_id ?: "REC-{$u->id}",
+                'match_code'          => $u->patientCode('REC'),
                 'identity_withheld'   => !$sameHospital,
                 'blood_type'          => $rp?->blood_type,
                 'organ_needed'        => $rp?->organ_needed,

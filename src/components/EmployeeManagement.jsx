@@ -5,6 +5,7 @@ import { passwordProblem, firstTextError, formatPhone } from '../utils/validatio
 import Pagination, { usePagination } from './Pagination';
 import { useEmailField, EmailFieldError } from './EmailField';
 import { CheckedInput } from './CheckedField';
+import { initials } from '../utils/identity';
 
 // Admins are NOT created here — they use the "Add Admin" flow in UserManagement.
 // The /users/create-employee endpoint only accepts these three roles.
@@ -254,7 +255,7 @@ const EmployeeManagement = ({ currentUser }) => {
                 <td style={{ padding: '12px 16px' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                     <div style={{ width: '34px', height: '34px', borderRadius: '50%', background: 'var(--primary-light)', color: 'var(--primary)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '12px', fontWeight: '700', flexShrink: 0 }}>
-                      {emp.name.split(' ').map(n => n[0]).join('').substring(0, 2).toUpperCase()}
+                      {initials(emp.name)}
                     </div>
                     <div>
                       <div style={{ fontSize: '13px', fontWeight: '600', color: 'var(--text1)' }}>{emp.name}</div>

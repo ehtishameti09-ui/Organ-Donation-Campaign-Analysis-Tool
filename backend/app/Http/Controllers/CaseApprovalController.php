@@ -1209,9 +1209,7 @@ class CaseApprovalController extends Controller
      */
     private static function matchCode(?User $u, string $prefix): ?string
     {
-        if (!$u) return null;
-
-        return $u->unique_id ?: "{$prefix}-{$u->id}";
+        return $u?->patientCode($prefix);
     }
 
     /**
@@ -1267,7 +1265,7 @@ class CaseApprovalController extends Controller
             'id'        => $a->donor->id,
             'name'      => $nameDonor ? $a->donor->name : null,
             'unique_id' => $nameDonor ? $a->donor->unique_id : null,
-            'label'     => $nameDonor ? $a->donor->name : self::matchCode($a->donor, 'DNR'),
+            'label'     => $nameDonor ? $a->donor->name : self::matchCode($a->donor, 'DON'),
             'withheld'  => !$nameDonor,
         ] : null;
 

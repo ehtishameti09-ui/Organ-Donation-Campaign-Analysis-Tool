@@ -7,6 +7,7 @@ import { useEmailField, EmailFieldError } from './EmailField';
 import { toast } from '../utils/toast';
 import { firstTextError, passwordProblem } from '../utils/validation';
 import { CheckedInput, CheckedArea } from './CheckedField';
+import { initials, patientCode } from '../utils/identity';
 
 const UserManagement = ({ currentUser }) => {
   const [users, setUsers] = useState([]);
@@ -385,6 +386,7 @@ const UserManagement = ({ currentUser }) => {
     if (!query) return true;
     return (
       user.name?.toLowerCase().includes(query) ||
+      patientCode(user).toLowerCase().includes(query) ||
       user.email?.toLowerCase().includes(query) ||
       user.role?.toLowerCase().includes(query) ||
       user.hospitalName?.toLowerCase().includes(query) ||
@@ -447,7 +449,7 @@ const UserManagement = ({ currentUser }) => {
           </svg>
           <input
             type="text"
-            placeholder="Search by name, email, role, hospital, blood type, organ, status..."
+            placeholder="Search by name, unique ID, email, role, hospital, blood type, organ, status..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
           />
@@ -585,7 +587,7 @@ const UserManagement = ({ currentUser }) => {
                                 <div key={admin.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: 'var(--surface)', borderRadius: 'var(--radius)', padding: '8px 12px', border: '1px solid var(--border)' }}>
                                   <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flex: 1, minWidth: 0 }}>
                                     <div style={{ width: '32px', height: '32px', borderRadius: '50%', background: 'var(--primary-light)', color: 'var(--primary)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '12px', fontWeight: '700', flexShrink: 0 }}>
-                                      {admin.name.split(' ').map(n => n[0]).join('').substring(0, 2).toUpperCase()}
+                                      {initials(admin.name)}
                                     </div>
                                     <div style={{ minWidth: 0, flex: 1 }}>
                                       <div style={{ fontSize: '13px', fontWeight: '600', color: 'var(--text1)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
@@ -1827,6 +1829,7 @@ const UserRow = ({ user, isSelf, currentUser, onBan, onDelete }) => {
       <td>
         <strong>{user.name}</strong>
         <div style={{ fontSize: '11px', color: 'var(--text3)' }}>{user.email}</div>
+        {['donor', 'recipient'].includes(user.role) && <div style={{ fontSize: '11px', color: 'var(--text3)', fontFamily: 'monospace' }}>{patientCode(user)}</div>}
       </td>
       <td>
         <span className={`badge ${roleBadge}`}>

@@ -12,6 +12,7 @@ import { ORGANS as ORGANS_LIST } from '../utils/organs';
 import Pagination, { usePagination } from './Pagination';
 import DocumentViewer from './DocumentViewer';
 import { CheckedInput, CheckedArea } from './CheckedField';
+import { initials } from '../utils/identity';
 
 const DOCUMENT_CONFIG = {
   registrationCertificate: { label: 'Hospital Registration Certificate', required: true, maxSizeMB: 10, sample: '📋 Official registration from Health Ministry' },
@@ -629,7 +630,7 @@ const AccountSettings = ({ user, onUpdate, initialTab, onNavigate, onAccountDele
           {/* Avatar */}
           <div style={{ display: 'flex', alignItems: 'center', gap: '16px', marginBottom: '24px', padding: '16px', background: 'var(--surface2)', borderRadius: 'var(--radius)' }}>
             <div style={{ width: '64px', height: '64px', background: 'var(--primary)', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '22px', fontWeight: '700', color: '#fff' }}>
-              {user.name.substring(0, 2).toUpperCase()}
+              {initials(user.name)}
             </div>
             <div>
               <div style={{ fontSize: '16px', fontWeight: '700', color: 'var(--text1)' }}>{user.name}</div>

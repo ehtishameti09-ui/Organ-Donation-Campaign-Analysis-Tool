@@ -105,4 +105,21 @@ class PatientListScopeTest extends TestCase
         $this->actingAs($auditor, 'sanctum')->getJson("/api/users/{$own->id}")->assertOk();
         $this->actingAs($auditor, 'sanctum')->getJson("/api/users/{$other->id}")->assertStatus(403);
     }
+
+    public function test_a_patient_is_found_by_unique_id_even_when_none_was_stored(): void
+    {
+        $hospital = $this->makeUser('hospital');
+        $stored   = $this->makeUser('donor', ['preferred_hospital_id' => $hospital->id, 'unique_id' => 'DON-2031-0001']);
+        $early    = $this->makeUser('donor', ['preferred_hospital_id' => $hospital->id]);
+        $foreign  = $this->makeUser('donor', ['preferred_hospital_id' => $this->makeUser('hospital')->id, 'unique_id' => 'DON-2031-0002']);
+        $code     = sprintf('DON-2026-%04d', $early->id);
+
+        $codes = collect($this->actingAs($hospital, 'sanctum')->getJson('/api/donors')->assertOk()->json('data'))->pluck('uniqueId', 'id');
+        $this->assertSame('DON-2031-0001', $codes[$stored->id]);
+        $this->assertSame($code, $codes[$early->id]);
+
+        $this->assertSame([$stored->id], $this->ids($hospital, '/api/users?search=DON-2031'));
+        $this->assertSame([$early->id], $this->ids($hospital, "/api/users?search={$code}"));
+        $this->assertNotContains($foreign->id, $this->ids($hospital, '/api/users?search=DON-2031-0002'));
+    }
 }

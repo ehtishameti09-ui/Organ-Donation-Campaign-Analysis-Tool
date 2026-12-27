@@ -11,6 +11,7 @@ import { ORGANS_LOWER as ORGANS } from '../utils/organs';
 import Pagination, { usePagination } from './Pagination';
 import DocumentViewer from './DocumentViewer';
 import { CheckedInput, CheckedArea } from './CheckedField';
+import { initials, patientCode } from '../utils/identity';
 
 // Friendly labels for document type keys uploaded by the donor wizard
 const DOC_TYPE_LABELS = {
@@ -192,8 +193,8 @@ const DonorManagement = ({ currentUser }) => {
   }, [donors]);
 
   const filteredDonors = donors.filter(d => {
-    const q = search.toLowerCase();
-    const matchSearch = !q || d.name?.toLowerCase().includes(q) || d.email?.toLowerCase().includes(q) ||
+    const q = search.trim().toLowerCase();
+    const matchSearch = !q || d.name?.toLowerCase().includes(q) || patientCode(d).toLowerCase().includes(q) || d.email?.toLowerCase().includes(q) ||
       d.bloodType?.toLowerCase().includes(q) || d.city?.toLowerCase().includes(q);
     const matchBlood = !filterBlood || d.bloodType === filterBlood;
     const vStatus = isPending(d) ? 'pending' : d.verificationStatus;
@@ -363,7 +364,7 @@ const DonorManagement = ({ currentUser }) => {
             <div className="search-bar" style={{ width: '100%' }}>
               <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
               <input value={search} onChange={e => setSearch(e.target.value)}
-                placeholder="Search by name, email, blood type, city..." style={{ width: '100%' }} />
+                placeholder="Search by name, unique ID, email, blood type..." style={{ width: '100%' }} />
             </div>
           </div>
           <div style={{ flex: 1, minWidth: '120px' }}>
@@ -462,11 +463,12 @@ const DonorManagement = ({ currentUser }) => {
                       <td>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                           <div style={{ width: '36px', height: '36px', background: 'var(--primary-light)', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '13px', fontWeight: '700', color: 'var(--primary)', flexShrink: 0 }}>
-                            {donor.name?.substring(0, 2).toUpperCase()}
+                            {initials(donor.name)}
                           </div>
                           <div>
                             <div style={{ fontWeight: '600', fontSize: '13px' }}>{donor.name}</div>
                             <div style={{ fontSize: '11px', color: 'var(--text3)' }}>{donor.email}</div>
+                            <div style={{ fontSize: '11px', color: 'var(--text3)', fontFamily: 'monospace' }}>{patientCode(donor)}</div>
                           </div>
                         </div>
                       </td>

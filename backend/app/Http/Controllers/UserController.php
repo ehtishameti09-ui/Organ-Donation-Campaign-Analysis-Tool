@@ -58,7 +58,13 @@ class UserController extends Controller
         if ($search = $request->query('search')) {
             $query->where(function ($q) use ($search) {
                 $q->where('name', 'like', "%{$search}%")
-                  ->orWhere('email', 'like', "%{$search}%");
+                  ->orWhere('email', 'like', "%{$search}%")
+                  ->orWhere('unique_id', 'like', "%{$search}%");
+                // Early records have no stored ID; see User::patientCode().
+                if (preg_match('/^(DON|REC)-2026-(\d{4,})$/i', trim($search), $m)) {
+                    $role = strtoupper($m[1]) === 'DON' ? 'donor' : 'recipient';
+                    $q->orWhere(fn ($w) => $w->whereNull('unique_id')->where('role', $role)->whereKey((int) $m[2]));
+                }
             });
         }
 

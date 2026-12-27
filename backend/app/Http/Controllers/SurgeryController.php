@@ -605,7 +605,7 @@ class SurgeryController extends Controller
             'recipient'        => $b->recipient ? [
                 'id'   => $b->recipient->id,
                 'name' => (int) $b->recipient->preferred_hospital_id === (int) $b->hospital_id
-                    ? $b->recipient->name : ($b->recipient->unique_id ?: "REC-{$b->recipient->id}"),
+                    ? $b->recipient->name : $b->recipient->patientCode('REC'),
             ] : null,
             'organ'            => $b->organ ? ['id' => $b->organ->id, 'reference' => $b->organ->reference, 'organ_type' => $b->organ->organ_type] : null,
             'case_approval_id' => $b->case_approval_id,

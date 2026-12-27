@@ -455,7 +455,7 @@ class OrganController extends Controller
                 'id'   => $o->recipient->id,
                 // Another hospital's patient is known here by code, as in the match.
                 'name' => (int) $o->recipient->preferred_hospital_id === (int) $o->hospital_id
-                    ? $o->recipient->name : ($o->recipient->unique_id ?: "REC-{$o->recipient->id}"),
+                    ? $o->recipient->name : $o->recipient->patientCode('REC'),
             ] : null,
             'case_approval_id' => $o->case_approval_id,
             'recovered_at'   => optional($o->recovered_at)?->toIso8601String(),

@@ -1,4 +1,5 @@
 import { ageLabelFromDOB } from './auth.js';
+import { patientCode } from './identity.js';
 
 // Every value that came from a user is escaped before it goes into report HTML,
 // so a name like <img onerror=...> prints as text instead of running.
@@ -9,7 +10,7 @@ export const generateRegistrationPDF = (user, matchRows = []) => {
   const isDonor = user.role === 'donor';
   const title = isDonor ? 'Organ Donor Registration Report' : 'Organ Recipient Registration Report';
   const today = new Date().toLocaleDateString('en-PK', { year: 'numeric', month: 'long', day: 'numeric' });
-  const uniqueId = user.uniqueId || user.unique_id || `${isDonor ? 'DON' : 'REC'}-${new Date().getFullYear()}-${String(user.id || '0').padStart(4, '0')}`;
+  const uniqueId = patientCode(user) || '—';
 
   const row = (label, value) =>
     value != null && value !== '' && value !== null
@@ -437,6 +438,36 @@ export const generateRegistrationPDF = (user, matchRows = []) => {
     transform: translateY(-2px);
     box-shadow: 0 10px 28px rgba(26,92,158,.45);
   }
+
+  /* On paper: black on white with thin lines, so printing costs little ink.
+     Greying the colours would still fill the header with black. */
+  @media print {
+    *, *::before, *::after {
+      color: #000 !important;
+      background: none !important;
+      box-shadow: none !important;
+      border-color: #999 !important;
+    }
+    .header::before, .header::after, .section-title::before, .header-seal, .section-icon { display: none !important; }
+    .page { border: none; border-radius: 0; overflow: visible; }
+    .header-inner { padding: 0 0 14px; }
+    .header { border-bottom: 2px solid #000 !important; }
+    .watermark-strip, .id-row { padding-left: 0 !important; padding-right: 0 !important; }
+    .meta-item:first-child { padding-left: 0; }
+    .body, .footer { padding-left: 0; padding-right: 0; }
+    .meta-bar { border-top: 1px solid; }
+    .header-role-badge, .status-pill { border: 1px solid #000 !important; }
+    .section-title { border-bottom: 1.5px solid #000 !important; }
+    .info-table { border-radius: 0; border: 1px solid; }
+    .info-table, .info-table td { border-color: #bbb !important; }
+    .info-table .label { background: #fff !important; }
+    /* Tight enough to keep an ordinary registration on one sheet. */
+    .info-table td { padding-top: 6px; padding-bottom: 6px; }
+    .body { padding-top: 16px; padding-bottom: 12px; }
+    .section { margin-bottom: 14px; }
+    .footer { padding-top: 10px; padding-bottom: 0; }
+    .sig-line { border-top-color: #000 !important; }
+  }
 </style>
 </head>
 <body>
@@ -467,7 +498,7 @@ export const generateRegistrationPDF = (user, matchRows = []) => {
   <!-- META BAR -->
   <div>
     <!-- Unique ID gets its own full-width row so it can never wrap -->
-    <div style="background:#0f3460;display:flex;align-items:center;gap:10px;padding:10px 22px;white-space:nowrap;">
+    <div class="id-row" style="background:#0f3460;display:flex;align-items:center;gap:10px;padding:10px 22px;white-space:nowrap;">
       <span style="font-size:9.5px;font-weight:600;letter-spacing:.8px;text-transform:uppercase;color:rgba(255,255,255,.6);">Unique ID</span>
       <span style="font-size:14px;font-weight:700;font-family:monospace;letter-spacing:1px;color:#fff;">${escHtml(uniqueId)}</span>
     </div>
@@ -586,7 +617,7 @@ export const generateRegistrationPDF = (user, matchRows = []) => {
 
 <button class="print-fab no-print" onclick="window.print()">
   <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-  Save as PDF / Print
+  Save as PDF / Print<span style="font-weight:400;opacity:.85">in black and white</span>
 </button>
 
 </body>
@@ -691,6 +722,19 @@ export const generateConsentDeclarationPDF = ({ userType, name, cnic }) => {
     .frame{inset:0}
     .no-print{display:none!important}
     @page{margin:12mm}
+    /* Black on white with thin lines, to save ink. */
+    *,*::before,*::after{color:#000!important;background:none!important;box-shadow:none!important;border-color:#777!important}
+    .wm span{color:transparent!important;-webkit-text-stroke:.6px #ccc}
+    .crest{border:1.5px solid #000!important}
+    .crest svg{stroke:#000}
+    .frame,.mast,.steps{border-color:#000!important}
+    .title .rule{height:0;border-top:1.5px solid #000!important}
+    .steps .n{border:1px solid #000;line-height:16px}
+    /* Tight enough to finish on the second sheet. */
+    .inner{padding:36px 44px 24px}
+    .grid{gap:22px 48px;margin-top:14px}
+    .sign{margin-top:16px}
+    .steps,.foot{margin-top:16px}
   }
 </style>
 </head>
@@ -792,7 +836,7 @@ export const generateConsentDeclarationPDF = ({ userType, name, cnic }) => {
 
 <button class="print-fab no-print" onclick="window.print()">
   <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-  Save as PDF / Print
+  Save as PDF / Print<span style="font-weight:400;opacity:.85">in black and white</span>
 </button>
 </body>
 </html>`;
@@ -815,7 +859,7 @@ export const generateDonorCardPDF = (user) => {
   const title = (s) => String(s || '').replace(/\b\w/g, (c) => c.toUpperCase());
   const organs = (Array.isArray(user.pledgedOrgans) ? user.pledgedOrgans : []).map(title);
   const type = { deceased: 'After my death', living: 'As a living donor', both: 'Living, and after my death' }[user.donationType] || '—';
-  const donorId = user.uniqueId || `DON-${String(user.id || 0).padStart(4, '0')}`;
+  const donorId = patientCode(user) || '—';
   const registeredOn = user.submissionDate || user.registrationDate;
   const since = registeredOn ? new Date(registeredOn).toLocaleDateString('en-PK', { year: 'numeric', month: 'long' }) : '—';
 

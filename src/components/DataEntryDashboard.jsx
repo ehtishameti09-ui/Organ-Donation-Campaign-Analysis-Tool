@@ -5,6 +5,7 @@ import { firstTextError, today } from '../utils/validation';
 import { ORGANS } from '../utils/organs';
 import { useEmailField, EmailFieldError } from './EmailField';
 import { CheckedInput, CheckedArea } from './CheckedField';
+import { patientCode } from '../utils/identity';
 
 const BLOOD_TYPES = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'];
 
@@ -36,8 +37,8 @@ const DataEntryDashboard = ({ currentUser }) => {
   const displayList = activeTab === 'donors' ? donors : recipients;
   const filteredList = useMemo(() => {
     if (!search) return displayList;
-    const s = search.toLowerCase();
-    return displayList.filter(u => u.name.toLowerCase().includes(s) || u.email.toLowerCase().includes(s));
+    const s = search.trim().toLowerCase();
+    return displayList.filter(u => u.name.toLowerCase().includes(s) || patientCode(u).toLowerCase().includes(s) || u.email.toLowerCase().includes(s));
   }, [displayList, search]);
 
   const resetForm = () => {
@@ -157,7 +158,7 @@ const DataEntryDashboard = ({ currentUser }) => {
               </button>
             ))}
           </div>
-          <input className="form-input" placeholder="Search by name or email..." value={search} onChange={e => setSearch(e.target.value)} style={{ flex: 1, minWidth: '180px' }} />
+          <input className="form-input" placeholder="Search by name, unique ID or email..." value={search} onChange={e => setSearch(e.target.value)} style={{ flex: 1, minWidth: '180px' }} />
           <button className="btn btn-primary" onClick={() => openAddForm(activeTab === 'donors' ? 'donor' : 'recipient')}>
             + Add {activeTab === 'donors' ? 'Donor' : 'Recipient'}
           </button>
@@ -184,6 +185,7 @@ const DataEntryDashboard = ({ currentUser }) => {
                 <td style={{ padding: '12px 16px' }}>
                   <div style={{ fontSize: '13px', fontWeight: '600', color: 'var(--text1)' }}>{r.name}</div>
                   <div style={{ fontSize: '11px', color: 'var(--text3)' }}>{r.email}</div>
+                  <div style={{ fontSize: '11px', color: 'var(--text3)', fontFamily: 'monospace' }}>{patientCode(r)}</div>
                 </td>
                 <td style={{ padding: '12px 16px' }}>
                   {r.bloodType ? <span className="badge badge-red">{r.bloodType}</span> : <span style={{ color: 'var(--text3)' }}>—</span>}

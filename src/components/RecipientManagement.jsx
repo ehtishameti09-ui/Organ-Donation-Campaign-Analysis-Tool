@@ -11,6 +11,7 @@ import Pagination, { usePagination } from './Pagination';
 import DocumentViewer from './DocumentViewer';
 import { AvailabilityFlags, PatientUpdatesPanel, ReadinessSummary } from './PatientUpdates';
 import { CheckedInput, CheckedArea } from './CheckedField';
+import { initials, patientCode } from '../utils/identity';
 
 // Document Lightbox Modal
 const DocumentLightboxModal = ({ doc, onClose }) => {
@@ -123,8 +124,8 @@ const RecipientManagement = ({ currentUser }) => {
 
   const filteredAndSorted = recipients
     .filter(r => {
-      const q = search.toLowerCase();
-      const matchSearch = !q || r.name?.toLowerCase().includes(q) || r.email?.toLowerCase().includes(q) || r.diagnosis?.toLowerCase().includes(q);
+      const q = search.trim().toLowerCase();
+      const matchSearch = !q || r.name?.toLowerCase().includes(q) || patientCode(r).toLowerCase().includes(q) || r.email?.toLowerCase().includes(q) || r.diagnosis?.toLowerCase().includes(q);
       const matchOrgan = !filterOrgan || r.organNeeded === filterOrgan;
       const matchStatus = !filterStatus || (r.caseStatus || 'registered') === filterStatus;
       const urgency = parseFloat(r.urgencyScore || 0);
@@ -281,7 +282,7 @@ const RecipientManagement = ({ currentUser }) => {
             <div className="search-bar" style={{ width: '100%' }}>
               <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
               <input value={search} onChange={e => setSearch(e.target.value)}
-                placeholder="Search by name, email, diagnosis..." style={{ width: '100%' }} />
+                placeholder="Search by name, unique ID, email, diagnosis..." style={{ width: '100%' }} />
             </div>
           </div>
           <div style={{ flex: 1, minWidth: '120px' }}>
@@ -379,11 +380,12 @@ const RecipientManagement = ({ currentUser }) => {
                       <td>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                           <div style={{ width: '36px', height: '36px', background: 'var(--accent-light)', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '13px', fontWeight: '700', color: 'var(--accent)', flexShrink: 0 }}>
-                            {r.name?.substring(0, 2).toUpperCase()}
+                            {initials(r.name)}
                           </div>
                           <div>
                             <div style={{ fontWeight: '600', fontSize: '13px' }}>{r.name}</div>
                             <div style={{ fontSize: '11px', color: 'var(--text3)' }}>{r.email}</div>
+                            <div style={{ fontSize: '11px', color: 'var(--text3)', fontFamily: 'monospace' }}>{patientCode(r)}</div>
                             <AvailabilityFlags flags={r.availability?.flags} unseen={r.availability?.unseen} />
                           </div>
                         </div>

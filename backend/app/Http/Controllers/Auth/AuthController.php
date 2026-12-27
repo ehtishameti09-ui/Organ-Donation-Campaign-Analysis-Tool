@@ -331,7 +331,11 @@ class AuthController extends Controller
     {
         $data = [
             'id' => $user->id,
-            'uniqueId' => $user->unique_id,
+            'uniqueId' => match ($user->role) {
+                'donor'     => $user->patientCode('DON'),
+                'recipient' => $user->patientCode('REC'),
+                default     => $user->unique_id,
+            },
             'name' => $user->name,
             'email' => $user->email,
             'phone' => $user->phone,
